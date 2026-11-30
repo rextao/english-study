@@ -68,6 +68,8 @@ interface ReciteTasksPageProps {
   /** 服务端今天 0 点，用来定位「本周」 */
   today: number
   onBack: () => void
+  /** 去家长确认页（待保存 / 历史待保存 / 已保存记录） */
+  onOpenReciteParent: () => void
 }
 
 /** 所在周的周一 0 点，与服务端 startOfWeek 保持一致 */
@@ -450,7 +452,7 @@ function SessionCells({ task, index, per, marks, session, order, saveSlot, recor
   )
 }
 
-export function ReciteTasksPage({ study, today, onBack }: ReciteTasksPageProps) {
+export function ReciteTasksPage({ study, today, onBack, onOpenReciteParent }: ReciteTasksPageProps) {
   const thisWeek = useMemo(() => startOfWeek(today), [today])
   const [tasks, setTasks] = useState<ReciteTask[]>([])
   /**
@@ -822,7 +824,12 @@ export function ReciteTasksPage({ study, today, onBack }: ReciteTasksPageProps) 
     <div className="page page--wide">
       <PageHeader
         title="配置背词任务"
-        actions={<Button onClick={onBack}>返回英语学习</Button>}
+        actions={(
+          <>
+            <Button onClick={onOpenReciteParent}>家长确认</Button>
+            <Button onClick={onBack}>返回英语学习</Button>
+          </>
+        )}
       />
 
       <section className="card card--pad recite-tasks">

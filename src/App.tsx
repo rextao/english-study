@@ -238,6 +238,7 @@ export default function App() {
             study={study}
             today={plan.plan.today}
             onBack={() => setTab('study')}
+            onOpenReciteParent={() => setTab('recite-parent')}
           />
         )}
         {tab === 'recite-parent' && (
