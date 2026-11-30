@@ -15,6 +15,7 @@ import {
   deleteReciteTask,
   fetchReciteActiveSession,
   fetchReciteHistory,
+  fetchRecitePendingSessions,
   fetchReciteRecordings,
   fetchReciteTasks,
   planReciteTask,
@@ -24,6 +25,7 @@ import type {
   ReciteCardTimes,
   ReciteDraft,
   ReciteHistoryRecord,
+  RecitePendingSession,
   ReciteRecordingSummary,
   ReciteSessionPayload,
   ReciteTask,
@@ -38,6 +40,8 @@ import './ReciteTasksPage.css'
 const DAY = 86400000
 /** 与服务端 resolveWeekStart 一致：最多预排 12 周后的任务 */
 const MAX_WEEK_OFFSET = 12
+/** 历史未保存记录回溯几周（与服务端 pendingSessions 的默认值一致） */
+const PENDING_WEEKS = 8
 /** 拉取的已保存记录条数，够覆盖最近几周的每次记录 */
 const HISTORY_LIMIT = 60
 /** 课堂录音只保留 15 天，一次拉回来按「周 + 第几次」挂到对应行 */
@@ -233,9 +237,11 @@ function WordChips({ items, marks, showSpelling, order }: {
  * 一周的明细行：第 1 列日期（rowSpan 跨整周），后面每次学习一行。
  * 已完成的次数在单词后直接带判定；进行中的那一次在行右侧保存；没开始的次数点行改这一周的词。
  */
-function WeekRows({ task, isThisWeek, onEdit, onDelete, onPush, pushDisabled, pushReason, sessionMarks, activeRows, savingSessionId, onSave, onCopy, copyingKey, onDeleteSession, recordings, onPlaybackError }: {
+function WeekRows({ task, isThisWeek, isPast, onEdit, onDelete, onPush, pushDisabled, pushReason, sessionMarks, activeRows, savingSessionId, onSave, onCopy, copyingKey, onDeleteSession, recordings, onPlaybackError }: {
   task: ReciteTask
   isThisWeek: boolean
+  /** 过去的周：只因为有没保存的记录才留在表格里，不能改词、不能复制 / 删除次数 */
+  isPast?: boolean
   /** 点行传 session（1-based）只改这一行；点「修改配置」不传，改整周 */
   onEdit: (weekStart: number, session?: number) => void
   /** 打开删除确认弹窗（表格外层有横向滚动，不能用贴行的气泡，会被裁掉） */
@@ -277,9 +283,9 @@ function WeekRows({ task, isThisWeek, onEdit, onDelete, onPush, pushDisabled, pu
         /** 主动推送的那一次不占本周计划的词表，也不能点行改词 */
         const pushed = Boolean(session?.pushed)
         /** 整周任务开始后不能再改整周配置；没开始 / 正在学习中的这一次仍然可以点行改它自己的单词 */
-        const clickable = state !== 'done' && !pushed && !(isActiveRow && activeRow?.judged)
+        const clickable = state !== 'done' && !pushed && !isPast && !(isActiveRow && activeRow?.judged)
         /** 删除这一次：还没开始，且它后面的次数也都还没开始（否则已有记录会错位） */
-        const deletable = state === 'todo' && task.sessionCount > 1
+        const deletable = state === 'todo' && task.sessionCount > 1 && !isPast
           && !(task.sessions ?? []).some(item => item.index >= index + 1)
         return (
           <tr
@@ -295,6 +301,7 @@ function WeekRows({ task, isThisWeek, onEdit, onDelete, onPush, pushDisabled, pu
                 <span className="recite-tasks__week-date">
                   {fmtWeek(task.weekStart)}
                   {isThisWeek && <Tag color="blue">本周</Tag>}
+                  {isPast && <Tag color="gold">未保存</Tag>}
                 </span>
                 {!started && (
                   <>
@@ -336,7 +343,8 @@ function WeekRows({ task, isThisWeek, onEdit, onDelete, onPush, pushDisabled, pu
               order={task.wordOrder?.[index]}
               recording={recordings?.get(task.weekStart + ':' + (index + 1))}
               onPlaybackError={onPlaybackError}
-              onCopy={onCopy}
+                            onCopy={onCopy}
+              past={isPast}
               copying={copyingKey === task.weekStart + ':' + (index + 1)}
               copyDisabled={Boolean(copyingKey)}
               onDeleteSession={onDeleteSession}
@@ -362,7 +370,7 @@ function WeekRows({ task, isThisWeek, onEdit, onDelete, onPush, pushDisabled, pu
   )
 }
 
-function SessionCells({ task, index, per, marks, session, order, saveSlot, recording, onPlaybackError, onCopy, copying, copyDisabled, onDeleteSession, deletable, activeJudged }: {
+function SessionCells({ task, index, per, marks, session, order, saveSlot, recording, onPlaybackError, onCopy, past, copying, copyDisabled, onDeleteSession, deletable, activeJudged }: {
   task: ReciteTask
   index: number
   per: number
@@ -377,6 +385,8 @@ function SessionCells({ task, index, per, marks, session, order, saveSlot, recor
   onPlaybackError: (message: string) => void
   /** 复制这一次的单词到新增的最后一次 */
   onCopy: (weekStart: number, session: number) => void
+  /** 过去的周：只留保存按钮，不给复制 / 删除次数 */
+  past?: boolean
   /** 正在复制这一次 */
   copying?: boolean
   /** 有别的次数正在复制，按钮先禁用 */
@@ -414,16 +424,18 @@ function SessionCells({ task, index, per, marks, session, order, saveSlot, recor
         </div>
         <div className="recite-tasks__times-tools">
           {recording && <ReciteRecordingButton group={recording} onError={onPlaybackError} />}
-          <Button
-            size="small"
-            type="text"
-            className="recite-tasks__copy-btn"
-            disabled={copyDisabled}
-            title="把这一次的单词复制到新增的最后一次"
-            onClick={event => { event.stopPropagation(); onCopy(task.weekStart, index + 1) }}
-          >
-            {copying ? '复制中…' : '复制'}
-          </Button>
+          {!past && (
+            <Button
+              size="small"
+              type="text"
+              className="recite-tasks__copy-btn"
+              disabled={copyDisabled}
+              title="把这一次的单词复制到新增的最后一次"
+              onClick={event => { event.stopPropagation(); onCopy(task.weekStart, index + 1) }}
+            >
+              {copying ? '复制中…' : '复制'}
+            </Button>
+          )}
           {deletable && (
             <Button
               size="small"
@@ -524,18 +536,26 @@ export function ReciteTasksPage({ study, today, onBack, onOpenReciteParent }: Re
     let alive = true
     setLoading(true)
     Promise.all([
-      // 只取这一页要显示的周：本周到 12 周后，历史周不再跟着一起读
-      fetchReciteTasks({ from: thisWeek, to: thisWeek + MAX_WEEK_OFFSET * 7 * DAY }),
       fetchReciteHistory(HISTORY_LIMIT),
       fetchReciteActiveSession(),
+      // 跨周没保存的记录：只把它们所在的周留在表格里（拿不到就当没有，不影响本周任务）
+      fetchRecitePendingSessions(PENDING_WEEKS).catch(() => [] as RecitePendingSession[]),
       // 录音只是锦上添花：拉不到不影响任务配置
       fetchReciteRecordings(RECORDING_LIMIT).catch(() => [] as ReciteRecordingSummary[]),
     ])
-      .then(([list, history, activePayload, recordingList]) => {
+      .then(([history, activePayload, pendingList, recordingList]) => {
+        // 只取这一页要显示的周：有未保存记录的历史周 + 本周到 12 周后
+        let from = thisWeek
+        for (const item of pendingList) from = Math.min(from, item.weekStart)
+        return fetchReciteTasks({ from, to: thisWeek + MAX_WEEK_OFFSET * 7 * DAY })
+          .then(list => ({ list, history, activePayload, pendingList, recordingList }))
+      })
+      .then(({ list, history, activePayload, pendingList, recordingList }) => {
         if (!alive) return
         setTasks(list)
         setHistoryRecords(history.records || [])
-        setActiveSessions(activePayloadList(activePayload))
+        // 本周的待保存 + 历史周没保存的会话放在一起：行内判定与「保存」按钮都按会话走
+        setActiveSessions([...activePayloadList(activePayload), ...pendingList])
         setRecordings(recordingList)
         setLoadError('')
         setSaveError('')
@@ -548,10 +568,29 @@ export function ReciteTasksPage({ study, today, onBack, onOpenReciteParent }: Re
     return () => { alive = false }
   }, [reload, thisWeek])
 
-  /** 表格只列本周到 12 周后，服务端返回的全量任务按周找出对应的配置 */
-  const weeks = useMemo(() => (
+  /**
+   * 过去的周里还有没保存的会话：这些周不隐藏，家长能直接补保存；
+   * 保存完再拉一次就没了（已保存的记录只进「已保存」侧，不再占表格）。
+   */
+  const pendingPastWeeks = useMemo(() => {
+    const set = new Set<number>()
+    for (const payload of activeSessions) {
+      const weekStart = payload.task?.weekStart ?? 0
+      if (weekStart > 0 && weekStart < thisWeek) set.add(weekStart)
+    }
+    return [...set].sort((a, b) => a - b)
+  }, [activeSessions, thisWeek])
+
+  /** 本周到 12 周后：计划 / 配置都只在这段区间里做 */
+  const futureWeeks = useMemo(() => (
     Array.from({ length: MAX_WEEK_OFFSET + 1 }, (_, offset) => thisWeek + offset * 7 * DAY)
   ), [thisWeek])
+
+  /** 表格实际列出的周：历史未保存的周在前，然后是本周到 12 周后 */
+  const weeks = useMemo(
+    () => [...pendingPastWeeks, ...futureWeeks],
+    [pendingPastWeeks, futureWeeks],
+  )
 
   const taskByWeek = useMemo(() => {
     const map = new Map<number, ReciteTask>()
@@ -560,8 +599,8 @@ export function ReciteTasksPage({ study, today, onBack, onOpenReciteParent }: Re
   }, [tasks])
 
   const configuredCount = useMemo(
-    () => weeks.filter(week => taskByWeek.has(week)).length,
-    [weeks, taskByWeek],
+    () => futureWeeks.filter(week => taskByWeek.has(week)).length,
+    [futureWeeks, taskByWeek],
   )
 
   /**
@@ -569,8 +608,8 @@ export function ReciteTasksPage({ study, today, onBack, onOpenReciteParent }: Re
    * 本周配好了再往后排到还没配置的周。
    */
   const planWeek = useMemo(
-    () => weeks.find(week => !taskByWeek.has(week)) ?? thisWeek + 7 * DAY,
-    [weeks, taskByWeek, thisWeek],
+    () => futureWeeks.find(week => !taskByWeek.has(week)) ?? thisWeek + 7 * DAY,
+    [futureWeeks, taskByWeek, thisWeek],
   )
 
   /** 打开配置周任务弹窗：这一周已有任务（框架）时回填它现在的词数与次数 */
@@ -836,7 +875,10 @@ export function ReciteTasksPage({ study, today, onBack, onOpenReciteParent }: Re
         <div className="recite-tasks__head">
           <h2 className="recite-tasks__title">各周任务</h2>
           <span className="recite-tasks__hint">
-            {loading ? '正在读取…' : '本周至 12 周后，已配置 ' + configuredCount + ' 周'}
+            {loading
+              ? '正在读取…'
+              : '本周至 12 周后，已配置 ' + configuredCount + ' 周'
+                + (pendingPastWeeks.length > 0 ? '；另有 ' + pendingPastWeeks.length + ' 周有未保存记录' : '')}
           </span>
           <Button size="small" className="recite-tasks__plan-btn" onClick={openPlan}>
             配置周任务
@@ -892,6 +934,7 @@ export function ReciteTasksPage({ study, today, onBack, onOpenReciteParent }: Re
                     <WeekRows
                       task={task}
                       isThisWeek={isThisWeek}
+                      isPast={week < thisWeek}
                       onEdit={(next, session) => { setModalWeek(next); setModalSession(session ?? null) }}
                       onDelete={weekStart => { setDeleteError(''); setDeleteWeek(weekStart) }}
                       onPush={() => setPushWeek(task.weekStart)}
