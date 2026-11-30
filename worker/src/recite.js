@@ -1221,6 +1221,37 @@ export function createReciteStore(db) {
     return { ...actives[0], actives }
   }
 
+  /**
+   * 跨周没保存的会话：过去的周里还是 active 的会话（学完的判定都在草稿里等家长确认）。
+   * 本接口只看 week_start 早于本周的任务，本周的仍由 activeSession 负责，避免两处重复；
+   * 最多回溯 weeks 周（默认 8），更早的记录不再提供补保存入口。
+   */
+  async function pendingSessions(env, { weeks = 8, now = Date.now() } = {}) {
+    const asked = Number(weeks)
+    const span = Number.isFinite(asked) && asked > 0 ? Math.min(Math.floor(asked), 26) : 8
+    const thisWeek = startOfWeek(now, env)
+    const from = thisWeek - span * 7 * DAY
+    const tasks = await db.all(
+      'SELECT * FROM recite_tasks WHERE week_start >= ? AND week_start < ? ORDER BY week_start DESC',
+      from, thisWeek,
+    )
+    const sessions = []
+    for (const task of tasks) {
+      const rows = await db.all(
+        "SELECT * FROM recite_sessions WHERE task_id = ? AND status = 'active' ORDER BY session_index",
+        task.id,
+      )
+      for (const row of rows) {
+        sessions.push({
+          weekStart: Number(task.week_start),
+          weekEnd: Number(task.week_end),
+          ...(await hydrateSession(task, row)),
+        })
+      }
+    }
+    return { sessions, weeks: span }
+  }
+
   /** 已保存的背诵记录：按完成时间倒序，带上每张卡片的判定结果 */
   async function history(limit) {
     const asked = Number(limit)
@@ -1259,7 +1290,7 @@ export function createReciteStore(db) {
 
   return {
     currentTask, preview, saveTask, planTask, deleteTask, saveSessionWords, copySession, deleteSession, startSession, answerCard, commitSession,
-    getDrafts, saveDraft, activeSession, history, getTask, taskPayload, listTasks,
+    getDrafts, saveDraft, activeSession, pendingSessions, history, getTask, taskPayload, listTasks,
     pushSession, sweepPushedSessions,
   }
 }

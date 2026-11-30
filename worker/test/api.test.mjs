@@ -2981,6 +2981,77 @@ check('超过 15 天的录音自动清理', r.status === 200 && r.body?.recordin
 r = await call('GET', '/api/recite/recordings/' + recordingId + '/audio')
 check('清理后音频取不到', r.status === 404, r.body)
 
+// ── 跨周没保存：上周那一次学完但没点保存，仍能读回来补保存 ───────────────
+
+console.log('')
+console.log('跨周待保存')
+
+const staleCtx = makeContext()
+use(staleCtx)
+r = await call('POST', '/api/lists', { name: 'Recite stale test' })
+const staleListId = r.body?.id
+r = await call('POST', '/api/lists/' + staleListId + '/import', {
+  items: [{ text: 'apple', translation: '苹果' }, { text: 'banana', translation: '香蕉' }],
+})
+check('跨周待保存词条准备完成', r.body?.added === 2, r.body)
+r = await call('PUT', '/api/recite/task', {
+  perSessionCount: 2,
+  sessionCount: 1,
+  selections: [
+    { listId: staleListId, word: 'apple' },
+    { listId: staleListId, word: 'banana' },
+  ],
+  spellingWords: [],
+})
+const staleTaskId = r.body?.task?.id
+const staleWeekStart = r.body?.task?.weekStart
+check('跨周待保存任务保存完成', r.status === 200 && Boolean(staleTaskId), r.body)
+r = await call('POST', '/api/recite/sessions/start')
+const staleSessionId = r.body?.session?.sessionId
+const staleCards = r.body?.cards || []
+for (const card of staleCards) {
+  await call('POST', '/api/recite/sessions/' + staleSessionId + '/drafts', {
+    cardId: card.id, result: 'known', attempts: 0,
+  })
+}
+check('这一次学完只写了草稿', staleCards.length === 2, staleCards)
+// 把这一周拨到上周：模拟「学完没保存就跨周了」
+await db().run(
+  'UPDATE recite_tasks SET week_start = ?, week_end = ? WHERE id = ?',
+  staleWeekStart - 7 * DAY_MS, staleWeekStart, staleTaskId,
+)
+r = await call('GET', '/api/recite/sessions/active')
+check('跨周后本周接口读不到这一次', r.status === 200 && r.body?.session === null, r.body)
+r = await call('GET', '/api/recite/history')
+check('没保存时也不在已保存记录里',
+  !(r.body?.records || []).some(record => record.sessionId === staleSessionId), r.body)
+r = await call('GET', '/api/recite/sessions/pending')
+const stalePending = r.body?.sessions || []
+check('跨周待保存会话能单独读回来',
+  r.status === 200 && stalePending.length === 1
+  && stalePending[0]?.session?.sessionId === staleSessionId
+  && stalePending[0]?.weekStart === staleWeekStart - 7 * DAY_MS
+  && stalePending[0]?.drafts?.length === 2, r.body)
+check('跨周待保存带上那一次的卡片与判定',
+  (stalePending[0]?.cards || []).filter(card => card.status === 'pending').length === 2
+  && (stalePending[0]?.cards || []).every(card => card.cardType === 'meaning'), stalePending[0])
+const staleAnswers = (stalePending[0]?.drafts || []).map(draft => ({
+  cardId: draft.cardId,
+  result: draft.result,
+  answer: draft.answer,
+  attempts: draft.attempts,
+  requestId: 'recite-stale-test|' + draft.cardId,
+}))
+r = await call('POST', '/api/recite/sessions/' + staleSessionId + '/commit', { answers: staleAnswers })
+check('跨周待保存仍然可以保存', r.status === 200 && r.body?.completed === true, r.body)
+r = await call('GET', '/api/recite/sessions/pending')
+check('保存后不再出现在跨周待保存',
+  r.status === 200 && (r.body?.sessions || []).length === 0, r.body)
+r = await call('GET', '/api/recite/history')
+check('保存后进已保存记录并带上周归属',
+  r.body?.records?.[0]?.sessionId === staleSessionId
+  && r.body?.records?.[0]?.weekStart === staleWeekStart - 7 * DAY_MS, r.body)
+
 // ── Bearer 鉴权（走真正的 Worker fetch 入口） ─────────────────────────────
 
 console.log('')

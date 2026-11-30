@@ -981,6 +981,14 @@ export async function handleApi(method, pathname, searchParams, body, app) {
     return { status: 200, body: await app.recite.activeSession(env) }
   }
 
+  // GET /api/recite/sessions/pending?weeks=  — 过去几周学完还没保存的会话（跨周补保存）
+  if (method === 'GET' && pathname === '/api/recite/sessions/pending') {
+    return {
+      status: 200,
+      body: await app.recite.pendingSessions(env, { weeks: searchParams.get('weeks') }),
+    }
+  }
+
   // GET /api/recite/history?limit=  — 已保存的背诵记录（哪天背了哪些词、结果如何）
   if (method === 'GET' && pathname === '/api/recite/history') {
     return { status: 200, body: await app.recite.history(searchParams.get('limit')) }

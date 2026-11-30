@@ -358,6 +358,23 @@ export async function fetchReciteActiveSession(): Promise<ReciteSessionPayload> 
   return await readJson<ReciteSessionPayload>(response)
 }
 
+/** 跨周没保存的那一次：在本周会话的字段之外，再带上它属于哪一周 */
+export interface RecitePendingSession extends ReciteSessionPayload {
+  /** 这次学习属于哪一周（周一 0 点） */
+  weekStart: number
+  weekEnd: number
+}
+
+/**
+ * 家长端：过去几周学完但没点保存的会话（本周的走 fetchReciteActiveSession）。
+ * 服务端默认回溯 8 周，最多 26 周。
+ */
+export async function fetchRecitePendingSessions(weeks = 8): Promise<RecitePendingSession[]> {
+  const response = await apiFetch('/api/recite/sessions/pending?weeks=' + encodeURIComponent(String(weeks)))
+  const data = await readJson<{ sessions: RecitePendingSession[] }>(response)
+  return Array.isArray(data.sessions) ? data.sessions : []
+}
+
 /** 家长端：已保存的背诵记录，按完成时间倒序 */
 export async function fetchReciteHistory(limit = 20): Promise<{ records: ReciteHistoryRecord[] }> {
   const response = await apiFetch('/api/recite/history?limit=' + encodeURIComponent(String(limit)))
