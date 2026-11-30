@@ -572,25 +572,10 @@ export function ReciteTasksPage({ study, today, onBack, onOpenReciteParent }: Re
    * 过去的周里还有没保存的会话：这些周不隐藏，家长能直接补保存；
    * 保存完再拉一次就没了（已保存的记录只进「已保存」侧，不再占表格）。
    */
-  const pendingPastWeeks = useMemo(() => {
-    const set = new Set<number>()
-    for (const payload of activeSessions) {
-      const weekStart = payload.task?.weekStart ?? 0
-      if (weekStart > 0 && weekStart < thisWeek) set.add(weekStart)
-    }
-    return [...set].sort((a, b) => a - b)
-  }, [activeSessions, thisWeek])
-
   /** 本周到 12 周后：计划 / 配置都只在这段区间里做 */
   const futureWeeks = useMemo(() => (
     Array.from({ length: MAX_WEEK_OFFSET + 1 }, (_, offset) => thisWeek + offset * 7 * DAY)
   ), [thisWeek])
-
-  /** 表格实际列出的周：历史未保存的周在前，然后是本周到 12 周后 */
-  const weeks = useMemo(
-    () => [...pendingPastWeeks, ...futureWeeks],
-    [pendingPastWeeks, futureWeeks],
-  )
 
   const taskByWeek = useMemo(() => {
     const map = new Map<number, ReciteTask>()
@@ -720,6 +705,26 @@ export function ReciteTasksPage({ study, today, onBack, onOpenReciteParent }: Re
     }
     return views
   }, [activeSessions])
+
+  /**
+   * 过去的周里还有「学完待保存」的会话（判定齐全、能直接点保存）：这些周留在表格里，
+   * 保存完再拉一次就没了。还是「学习中」、没判完的那几次没有保存按钮，历史周默认不显示
+   * （要补看 / 补判就去家长确认页 #/recite/parent）。
+   */
+  const pendingPastWeeks = useMemo(() => {
+    const set = new Set<number>()
+    for (const view of activeViews) {
+      if (view.missing > 0) continue
+      if (view.weekStart > 0 && view.weekStart < thisWeek) set.add(view.weekStart)
+    }
+    return [...set].sort((a, b) => a - b)
+  }, [activeViews, thisWeek])
+
+  /** 表格实际列出的周：能补保存的历史周在前，然后是本周到 12 周后 */
+  const weeks = useMemo(
+    () => [...pendingPastWeeks, ...futureWeeks],
+    [pendingPastWeeks, futureWeeks],
+  )
 
   /** 按「周 → 第几次」索引，表格每一行去找自己那一次的视图 */
   const activeRowsByWeek = useMemo(() => {
