@@ -515,6 +515,8 @@ export function ReciteTasksPage({ study, today, onBack, onOpenReciteParent }: Re
   /** 删除失败的原因，显示在确认弹窗里（表格被弹窗盖住，页面上看不见） */
   const [deleteError, setDeleteError] = useState('')
   const [reload, setReload] = useState(0)
+  /** 首次进入才显示「正在读取…」：后续重新拉数据时保留表格，不闪空白 */
+  const loadedOnce = useRef(false)
   /** 选词弹窗：存目标周（周一 0 点），null 表示关闭 */
   const [modalWeek, setModalWeek] = useState<number | null>(null)
   /** 只改某一行时存 1-based 第几次，null = 改整周 */
@@ -543,7 +545,8 @@ export function ReciteTasksPage({ study, today, onBack, onOpenReciteParent }: Re
 
   useEffect(() => {
     let alive = true
-    setLoading(true)
+    if (!loadedOnce.current) setLoading(true)
+    // 任务和待保存会话一起发：以前要先等 pending 回来才知道从哪一周拉任务，白白多等一个来回
     Promise.all([
       fetchReciteHistory(HISTORY_LIMIT),
       fetchReciteActiveSession(),
@@ -551,13 +554,16 @@ export function ReciteTasksPage({ study, today, onBack, onOpenReciteParent }: Re
       fetchRecitePendingSessions(PENDING_WEEKS).catch(() => [] as RecitePendingSession[]),
       // 录音只是锦上添花：拉不到不影响任务配置
       fetchReciteRecordings(RECORDING_LIMIT).catch(() => [] as ReciteRecordingSummary[]),
+      fetchReciteTasks({ from: thisWeek, to: thisWeek + MAX_WEEK_OFFSET * 7 * DAY }),
     ])
-      .then(([history, activePayload, pendingList, recordingList]) => {
-        // 只取这一页要显示的周：有未保存记录的历史周 + 本周到 12 周后
-        let from = thisWeek
-        for (const item of pendingList) from = Math.min(from, item.weekStart)
-        return fetchReciteTasks({ from, to: thisWeek + MAX_WEEK_OFFSET * 7 * DAY })
-          .then(list => ({ list, history, activePayload, pendingList, recordingList }))
+      .then(async ([history, activePayload, pendingList, recordingList, list]) => {
+        // 跨周有未保存记录时，那几个历史周的任务再单独补一段（通常只有 1–2 周）
+        let earliest = thisWeek
+        for (const item of pendingList) earliest = Math.min(earliest, item.weekStart)
+        const earlier = earliest < thisWeek
+          ? await fetchReciteTasks({ from: earliest, to: thisWeek - 7 * DAY }).catch(() => [] as ReciteTask[])
+          : []
+        return { list: [...earlier, ...list], history, activePayload, pendingList, recordingList }
       })
       .then(({ list, history, activePayload, pendingList, recordingList }) => {
         if (!alive) return
@@ -573,7 +579,10 @@ export function ReciteTasksPage({ study, today, onBack, onOpenReciteParent }: Re
         if (!alive) return
         setLoadError(error instanceof Error ? error.message : '背词任务读取失败')
       })
-      .finally(() => { if (alive) setLoading(false) })
+      .finally(() => {
+        loadedOnce.current = true
+        if (alive) setLoading(false)
+      })
     return () => { alive = false }
   }, [reload, thisWeek])
 
@@ -605,6 +614,31 @@ export function ReciteTasksPage({ study, today, onBack, onOpenReciteParent }: Re
     () => futureWeeks.find(week => !taskByWeek.has(week)) ?? thisWeek + 7 * DAY,
     [futureWeeks, taskByWeek, thisWeek],
   )
+
+  /**
+   * 把接口返回的最新任务（保存 / 复制 / 删除次数都带回来）直接写进列表，
+   * 以前每次改完都 setReload 整页重拉一遍（5 个请求 + 表格闪空）。
+   */
+  function applyTask(task: ReciteTask) {
+    setTasks(current => {
+      const next = current.filter(item => item.weekStart !== task.weekStart)
+      next.push(task)
+      return next.sort((a, b) => a.weekStart - b.weekStart)
+    })
+  }
+
+  /** 只重读待保存会话（配置里改了词会把那一次会话重置），不重拉整页 */
+  async function refreshSessions() {
+    try {
+      const [activePayload, pendingList] = await Promise.all([
+        fetchReciteActiveSession(),
+        fetchRecitePendingSessions(PENDING_WEEKS).catch(() => [] as RecitePendingSession[]),
+      ])
+      setActiveSessions([...activePayloadList(activePayload), ...pendingList])
+    } catch {
+      // 读失败就保留原来的行，提交时服务端会拦住过期的会话
+    }
+  }
 
   /** 打开配置周任务弹窗：这一周已有任务（框架）时回填它现在的词数与次数 */
   function openPlan() {
@@ -644,9 +678,9 @@ export function ReciteTasksPage({ study, today, onBack, onOpenReciteParent }: Re
     setPlanBusy(true)
     setPlanError('')
     try {
-      await planReciteTask({ weekStart: planWeek, perSessionCount: resolvedPlanPer(), sessionCount: planSessions })
+      const task = await planReciteTask({ weekStart: planWeek, perSessionCount: resolvedPlanPer(), sessionCount: planSessions })
       setPlanOpen(false)
-      setReload(value => value + 1)
+      applyTask(task)
     } catch (error) {
       setPlanError(error instanceof Error ? error.message : '周任务创建失败，请重试')
     } finally {
@@ -818,12 +852,14 @@ export function ReciteTasksPage({ study, today, onBack, onOpenReciteParent }: Re
   /** 删除一周还没开始的任务：删完重拉列表，这一周回到「配置这一周任务」 */
   async function removeTask() {
     if (deleteWeek === null || deleting) return
+    const week = deleteWeek
     setDeleting(true)
     setDeleteError('')
     try {
-      await deleteReciteTask(deleteWeek)
+      await deleteReciteTask(week)
+      // 删掉的周本地直接去掉，不用整页重拉
+      setTasks(current => current.filter(task => task.weekStart !== week))
       setDeleteWeek(null)
-      setReload(value => value + 1)
     } catch (error) {
       setDeleteError(error instanceof Error ? error.message : '删除任务失败，请重试')
     } finally {
@@ -838,8 +874,8 @@ export function ReciteTasksPage({ study, today, onBack, onOpenReciteParent }: Re
     setCopyError('')
     try {
       const result = await copyReciteSession(weekStart, session)
+      applyTask(result.task)
       showToast('已把第 ' + session + ' 次的 ' + result.count + ' 个单词复制到新增的第 ' + result.sessionIndex + ' 次。')
-      setReload(value => value + 1)
     } catch (error) {
       setCopyError(error instanceof Error ? error.message : '复制失败，请重试')
     } finally {
@@ -854,9 +890,9 @@ export function ReciteTasksPage({ study, today, onBack, onOpenReciteParent }: Re
     setDeleteSessionError('')
     try {
       const result = await deleteReciteSession(deleteSessionTarget.week, deleteSessionTarget.session)
+      applyTask(result.task)
       showToast('已删除第 ' + deleteSessionTarget.session + ' 次学习，本周剩 ' + result.sessionCount + ' 次。')
       setDeleteSessionTarget(null)
-      setReload(value => value + 1)
     } catch (error) {
       setDeleteSessionError(error instanceof Error ? error.message : '删除失败，请重试')
     } finally {
@@ -978,10 +1014,12 @@ export function ReciteTasksPage({ study, today, onBack, onOpenReciteParent }: Re
         weekStart={modalWeek ?? thisWeek}
         focusSession={modalSession}
         onClose={() => { setModalWeek(null); setModalSession(null) }}
-        onSaved={() => {
+        onSaved={task => {
           setModalWeek(null)
           setModalSession(null)
-          setReload(value => value + 1)
+          // 保存接口已经把这一周的最新任务带回来了；只补一次会话读取（改词会重置会话）
+          applyTask(task)
+          void refreshSessions()
         }}
       />
 
