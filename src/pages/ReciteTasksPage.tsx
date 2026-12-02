@@ -240,7 +240,7 @@ function WordChips({ items, marks, showSpelling, order }: {
 function WeekRows({ task, isThisWeek, isPast, onEdit, onDelete, onPush, pushDisabled, pushReason, sessionMarks, activeRows, savingSessionId, onSave, onCopy, copyingKey, onDeleteSession, recordings, onPlaybackError }: {
   task: ReciteTask
   isThisWeek: boolean
-  /** 过去的周：只因为有没保存的记录才留在表格里，不能改词、不能复制 / 删除次数 */
+  /** 过去的周：只因为有背完没保存的记录才留在表格里（只列那几次），不能改词、不能复制 / 删除次数 */
   isPast?: boolean
   /** 点行传 session（1-based）只改这一行；点「修改配置」不传，改整周 */
   onEdit: (weekStart: number, session?: number) => void
@@ -269,13 +269,22 @@ function WeekRows({ task, isThisWeek, isPast, onEdit, onDelete, onPush, pushDisa
   const per = Math.max(1, task.perSessionCount)
   const started = isStarted(task)
 
+  const entries = Array.from({ length: task.sessionCount }, (_, index) => {
+    const state = sessionState(task, index)
+    const session = task.sessions?.find(item => item.index === index + 1)
+    /** 这一次是「学习中 / 学完待保存」：判定和保存按钮落在这一行，跟别的那几次互不影响 */
+    const activeRow = state === 'active' ? activeRows?.get(index + 1) : undefined
+    return { index, state, session, activeRow }
+  })
+  /**
+   * 日期已经过去的周只留「背完但还没保存」的那几次（能直接点保存），
+   * 已保存的、还在学习中（没有保存按钮）的、没开始的都不再显示。
+   */
+  const rows = isPast ? entries.filter(entry => Boolean(entry.activeRow?.judged)) : entries
+
   return (
     <>
-      {Array.from({ length: task.sessionCount }, (_, index) => {
-        const state = sessionState(task, index)
-        const session = task.sessions?.find(item => item.index === index + 1)
-        /** 这一次是「学习中 / 学完待保存」：判定和保存按钮落在这一行，跟别的那几次互不影响 */
-        const activeRow = state === 'active' ? activeRows?.get(index + 1) : undefined
+      {rows.map(({ index, state, session, activeRow }, rowIndex) => {
         const isActiveRow = Boolean(activeRow)
         const marks = state === 'done'
           ? sessionMarks.get(index + 1)
@@ -296,8 +305,8 @@ function WeekRows({ task, isThisWeek, isPast, onEdit, onDelete, onPush, pushDisa
               : undefined}
             onClick={clickable ? () => onEdit(task.weekStart, index + 1) : undefined}
           >
-            {index === 0 && (
-              <th scope="rowgroup" rowSpan={task.sessionCount} className="recite-tasks__week-cell">
+            {rowIndex === 0 && (
+              <th scope="rowgroup" rowSpan={rows.length} className="recite-tasks__week-cell">
                 <span className="recite-tasks__week-date">
                   {fmtWeek(task.weekStart)}
                   {isThisWeek && <Tag color="blue">本周</Tag>}
