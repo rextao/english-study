@@ -239,25 +239,93 @@ export function createReciteStore(db) {
   }
 
   /**
-   * 每次学习的单词出现顺序（下标 = 第几次 - 1）：配置页用它在读 / 背两列上标序号，与背词页的卡片顺序一致。
-   * 已经有卡片（已完成 / 学习中）按实际卡片位置，还没开始的次数用与 startSession 同一套 hash 排序预测。
+   * 批量取一组任务的附属数据（会话、卡片词序、判定是否齐全、已完成次数），固定只打 4 条查询。
+   * 配置页一次要展示十几周，逐周、逐会话地查会退化成上百条串行 SQL，这是进页面慢的主因。
    */
-  async function taskWordOrder(task, words) {
+  async function loadTaskExtras(tasks) {
+    const extras = new Map()
+    const ids = tasks.map(task => task.id)
+    if (ids.length === 0) return extras
+    const slots = ids.map(() => '?').join(', ')
+    const [sessions, cards, judged, completed] = await Promise.all([
+      db.all(
+        `SELECT id, task_id, session_index, status FROM recite_sessions
+         WHERE task_id IN (${slots}) ORDER BY task_id, session_index`,
+        ...ids,
+      ),
+      db.all(
+        `SELECT s.id AS session_id, s.task_id AS task_id, s.session_index AS session_index,
+           c.word AS word, c.position AS position, c.card_type AS card_type
+         FROM recite_cards c JOIN recite_sessions s ON s.id = c.session_id
+         WHERE s.task_id IN (${slots}) ORDER BY s.task_id, s.session_index, c.position`,
+        ...ids,
+      ),
+      // 每张卡都判过了（草稿齐了）就是「学完待保存」：没有卡片的会话也算判完，跟 sessionJudged 一致
+      db.all(
+        `SELECT c.session_id AS session_id,
+           SUM(CASE WHEN c.status = 'pending' THEN 1 ELSE 0 END) AS pending,
+           SUM(CASE WHEN c.status = 'pending' AND d.card_id IS NOT NULL THEN 1 ELSE 0 END) AS drafted
+         FROM recite_cards c
+         JOIN recite_sessions s ON s.id = c.session_id
+         LEFT JOIN recite_card_drafts d ON d.card_id = c.id AND d.session_id = c.session_id
+         WHERE s.task_id IN (${slots}) GROUP BY c.session_id`,
+        ...ids,
+      ),
+      db.all(
+        `SELECT task_id AS task_id, COUNT(*) AS total FROM recite_sessions
+         WHERE status = 'completed' AND task_id IN (${slots}) GROUP BY task_id`,
+        ...ids,
+      ),
+    ])
+    const judgedBy = new Map()
+    for (const row of judged) {
+      judgedBy.set(row.session_id, Number(row.pending || 0) === Number(row.drafted || 0))
+    }
+    for (const id of ids) extras.set(id, { sessions: [], cardRows: [], completed: 0 })
+    for (const row of sessions) {
+      extras.get(row.task_id)?.sessions.push({
+        id: row.id,
+        index: Number(row.session_index),
+        status: row.status,
+        judged: judgedBy.get(row.id) ?? true,
+      })
+    }
+    for (const row of cards) {
+      extras.get(row.task_id)?.cardRows.push({
+        sessionId: row.session_id,
+        index: Number(row.session_index),
+        word: row.word,
+        position: Number(row.position),
+        cardType: row.card_type,
+      })
+    }
+    for (const row of completed) {
+      const extra = extras.get(row.task_id)
+      if (extra) extra.completed = Number(row.total || 0)
+    }
+    return extras
+  }
+
+  /**
+   * 任务响应：附上已完成会话数与进行中的会话序号，供学习页显示 X/Y 进度。
+   * 每次学习的单词出现顺序（wordOrder，下标 = 第几次 - 1）：已经有卡片（已完成 / 学习中）
+   * 按实际卡片位置，还没开始的次数用与 startSession 同一套 hash 排序预测。
+   */
+  function buildTaskPayload(task, words, extra) {
     const per = Math.max(1, Number(task.per_session_count))
     const total = Math.max(1, Number(task.session_count))
     const order = Array.from({ length: total }, () => [])
-    const rows = await db.all(
-      `SELECT s.session_index AS session_index, c.word AS word, MIN(c.position) AS pos
-       FROM recite_cards c JOIN recite_sessions s ON s.id = c.session_id
-       WHERE s.task_id = ?
-       GROUP BY s.session_index, c.word
-       ORDER BY s.session_index, pos`,
-      task.id,
-    )
-    for (const row of rows) {
-      const index = Number(row.session_index) - 1
-      if (index < 0 || index >= total) continue
-      order[index].push(row.word)
+    const seen = Array.from({ length: total }, () => new Set())
+    const rowsBySession = new Map()
+    for (const row of extra?.cardRows ?? []) {
+      const index = row.index - 1
+      if (index >= 0 && index < total && !seen[index].has(row.word)) {
+        seen[index].add(row.word)
+        order[index].push(row.word)
+      }
+      const list = rowsBySession.get(row.sessionId) ?? []
+      list.push(row)
+      rowsBySession.set(row.sessionId, list)
     }
     for (let index = 0; index < total; index++) {
       if (order[index].length > 0) continue
@@ -276,36 +344,39 @@ export function createReciteStore(db) {
           })
         }
       }
-      const seen = new Set()
+      const picked = new Set()
       for (const card of orderSessionCards(cards)) {
-        if (seen.has(card.word)) continue
-        seen.add(card.word)
+        if (picked.has(card.word)) continue
+        picked.add(card.word)
         order[index].push(card.word)
       }
     }
-    return order
-  }
-
-  /** 任务响应：附上已完成会话数与进行中的会话序号，供学习页显示 X/Y 进度 */
-  async function taskPayload(current) {
-    if (!current) return null
-    const task = current.task
-    const words = current.words || []
-    const progress = await db.first(
-      `SELECT (SELECT COUNT(*) FROM recite_sessions WHERE task_id = ? AND status = 'completed') AS completed`,
-      task.id,
-    )
     // 学完但家长还没点保存的那一次不算「进行中」：孩子可以直接开始下一次
-    const activeRows = await db.all(
-      "SELECT id, session_index FROM recite_sessions WHERE task_id = ? AND status = 'active' ORDER BY session_index",
-      task.id,
-    )
     let activeIndex = null
-    for (const row of activeRows) {
-      if (await sessionJudged(row.id)) continue
-      activeIndex = Number(row.session_index)
+    for (const session of extra?.sessions ?? []) {
+      if (session.status !== 'active') continue
+      if (session.judged) continue
+      activeIndex = session.index
       break
     }
+    // 每一次学习的实际状态（推送的那一次在计划词表之外，单词要从卡片里取）
+    const sessions = (extra?.sessions ?? []).map(session => {
+      const pushed = isPushedSession(session)
+      const item = { index: session.index, status: session.status, pushed }
+      if (pushed) {
+        const wordsInSession = []
+        const spellingWords = []
+        for (const row of rowsBySession.get(session.id) ?? []) {
+          if (!wordsInSession.includes(row.word)) wordsInSession.push(row.word)
+          if (row.cardType === 'spelling' && !spellingWords.includes(row.word)) spellingWords.push(row.word)
+        }
+        item.words = wordsInSession
+        item.spellingWords = spellingWords
+      }
+      // 学完待保存：判定都在草稿里，只差家长点保存
+      if (session.status === 'active') item.judged = session.judged
+      return item
+    })
     return {
       id: task.id,
       weekStart: Number(task.week_start),
@@ -315,48 +386,19 @@ export function createReciteStore(db) {
       capacity: Number(task.capacity),
       configVersion: Number(task.config_version),
       status: task.status,
-      completedSessions: Number(progress?.completed || 0),
+      completedSessions: Number(extra?.completed || 0),
       activeSessionIndex: activeIndex,
       words: words.map(taskWordResponse),
-      wordOrder: await taskWordOrder(task, words),
-      // 每一次学习的实际状态（推送的那一次在计划词表之外，单词要从卡片里取）
-      sessions: await sessionSummaries(task),
+      wordOrder: order,
+      sessions,
     }
   }
 
-  /** 任务下每一次学习的状态；推送的那一次多带一份卡片顺序的词表 */
-  async function sessionSummaries(task) {
-    const rows = await db.all(
-      'SELECT id, session_index, status FROM recite_sessions WHERE task_id = ? ORDER BY session_index',
-      task.id,
-    )
-    const list = []
-    for (const row of rows) {
-      const pushed = isPushedSession(row)
-      const item = {
-        index: Number(row.session_index),
-        status: row.status,
-        pushed,
-      }
-      if (pushed) {
-        // 推送的一次不按计划的每次词数切分，单词直接取会话卡片（含拼写卡）
-        const cards = await db.all(
-          'SELECT word, card_type FROM recite_cards WHERE session_id = ? ORDER BY position', row.id,
-        )
-        const words = []
-        const spellingWords = []
-        for (const card of cards) {
-          if (!words.includes(card.word)) words.push(card.word)
-          if (card.card_type === 'spelling' && !spellingWords.includes(card.word)) spellingWords.push(card.word)
-        }
-        item.words = words
-        item.spellingWords = spellingWords
-      }
-      // 学完待保存：判定都在草稿里，只差家长点保存
-      if (row.status === 'active') item.judged = await sessionJudged(row.id)
-      list.push(item)
-    }
-    return list
+  /** 单个任务的响应：取一次附属数据再组装，shape 与批量版完全一致 */
+  async function taskPayload(current) {
+    if (!current) return null
+    const extras = await loadTaskExtras([current.task])
+    return buildTaskPayload(current.task, current.words || [], extras.get(current.task.id))
   }
 
   async function currentTask(env, now = Date.now()) {
@@ -393,14 +435,20 @@ export function createReciteStore(db) {
         start, end,
       )
       : await db.all('SELECT * FROM recite_tasks ORDER BY week_start')
-    const payloads = []
-    for (const task of tasks) {
-      const words = await db.all(
-        'SELECT * FROM recite_task_words WHERE task_id = ? ORDER BY position, word', task.id,
-      )
-      payloads.push(await taskPayload({ task, words }))
+    if (tasks.length === 0) return []
+    const words = await db.all(
+      `SELECT * FROM recite_task_words WHERE task_id IN (${tasks.map(() => '?').join(', ')})
+       ORDER BY task_id, position, word`,
+      ...tasks.map(task => task.id),
+    )
+    const wordsByTask = new Map()
+    for (const row of words) {
+      const list = wordsByTask.get(row.task_id) ?? []
+      list.push(row)
+      wordsByTask.set(row.task_id, list)
     }
-    return payloads
+    const extras = await loadTaskExtras(tasks)
+    return tasks.map(task => buildTaskPayload(task, wordsByTask.get(task.id) ?? [], extras.get(task.id)))
   }
 
   async function preview({ env, now = Date.now(), weekStart, perSessionCount, sessionCount, selections, excludeWords }) {
@@ -983,7 +1031,7 @@ export function createReciteStore(db) {
     )
   }
 
-  async function hydrateSession(task, session) {
+  async function hydrateSession(task, session, taskData) {
     // 顺带把词条类型（word / sentence）带出来：卡片表只存了 word + list_id
     const cards = await db.all(
       `SELECT c.*,
@@ -994,7 +1042,8 @@ export function createReciteStore(db) {
     const drafts = await listDrafts(session.id)
     const current = cards.find(card => card.status === 'pending') || null
     return {
-      task: await taskPayload({ task, words: [] }),
+      // 同时有好几次待保存时调用方把任务响应算一次传进来，不用每个会话重算一遍
+      task: taskData === undefined ? await taskPayload({ task, words: [] }) : taskData,
       session: summaryFromRows(session, cards),
       card: current ? cardResponse(current, false) : null,
       cards: cards.map(card => cardResponse(card, false)),
@@ -1216,8 +1265,10 @@ export function createReciteStore(db) {
     }
     // 孩子没等家长保存就点了「继续学习」时，可能同时有好几次「学习中 / 学完待保存」。
     // 全部返回，家长端才能给每一次单独保存；只给最早那一次会把后学的挡在外面。
+    const extras = await loadTaskExtras([current.task])
+    const taskData = buildTaskPayload(current.task, [], extras.get(current.task.id))
     const actives = []
-    for (const row of rows) actives.push(await hydrateSession(current.task, row))
+    for (const row of rows) actives.push(await hydrateSession(current.task, row, taskData))
     return { ...actives[0], actives }
   }
 
@@ -1235,6 +1286,12 @@ export function createReciteStore(db) {
       'SELECT * FROM recite_tasks WHERE week_start >= ? AND week_start < ? ORDER BY week_start DESC',
       from, thisWeek,
     )
+    // 任务响应按周算一次就够，多个待保存会话共用（每个会话再重算会慢一倍）
+    const extras = await loadTaskExtras(tasks)
+    const payloadByTask = new Map()
+    for (const task of tasks) {
+      payloadByTask.set(task.id, buildTaskPayload(task, [], extras.get(task.id)))
+    }
     const sessions = []
     for (const task of tasks) {
       const rows = await db.all(
@@ -1245,7 +1302,7 @@ export function createReciteStore(db) {
         sessions.push({
           weekStart: Number(task.week_start),
           weekEnd: Number(task.week_end),
-          ...(await hydrateSession(task, row)),
+          ...(await hydrateSession(task, row, payloadByTask.get(task.id))),
         })
       }
     }
