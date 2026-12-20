@@ -527,7 +527,7 @@ export async function handleApi(method, pathname, searchParams, body, app) {
       const name = await ensureListName(app, listId)
       if (name === null) return { status: 404, body: { error: 'list not found' } }
       const meta = await app.listsStore.batchMeta(listId)
-      return { status: 200, body: { batchNames: meta.names, batchOrder: meta.order } }
+      return { status: 200, body: { batchNames: meta.names, batchOrder: meta.order, batchNotes: meta.notes } }
     }
     // 复习打卡 / 撤销熟悉度是高频写操作：走行级更新，不再整库重写
     if (method === 'POST' && subpath === 'review') return await reviewRowLevel(app, listId, body)
@@ -606,7 +606,7 @@ export async function handleApi(method, pathname, searchParams, body, app) {
       if (batchKey) ensureBatchInOrder(list, batchKey)
       if (batchKey && batchName) list.batchNames[batchKey] = batchName
       await app.listsStore.insertWords(
-        listId, [item], batchKey ? { names: list.batchNames, order: list.batchOrder } : undefined,
+        listId, [item], batchKey ? { names: list.batchNames, order: list.batchOrder, notes: list.batchNotes } : undefined,
       )
       // 加入学习只保存搜索页传来的快照；缺失的音标等数据交给后台补齐，不阻塞响应。
       const queued = await enqueuePhoneticPrefetch([word], app)
@@ -616,7 +616,7 @@ export async function handleApi(method, pathname, searchParams, body, app) {
 
     // GET /api/lists/:id/batches  — 每个批次（自然日）的显示名
     if (method === 'GET' && subpath === 'batches') {
-      return { status: 200, body: { batchNames: list.batchNames ?? {}, batchOrder: list.batchOrder ?? [] } }
+      return { status: 200, body: { batchNames: list.batchNames ?? {}, batchOrder: list.batchOrder ?? [], batchNotes: list.batchNotes ?? {} } }
     }
 
     // PATCH /api/lists/:id/batches  — 重命名某个批次；name 空串=重置为日期
@@ -625,17 +625,26 @@ export async function handleApi(method, pathname, searchParams, body, app) {
         const order = [...new Set(body.order.map(value => String(value ?? '').trim()).filter(Boolean))]
         await app.listsStore.updateBatchOrder(listId, order)
         console.log('[list ~]   ', listId, 'batch order', order)
-        return { status: 200, body: { ok: true, batchNames: list.batchNames ?? {}, batchOrder: order } }
+        return { status: 200, body: { ok: true, batchNames: list.batchNames ?? {}, batchOrder: order, batchNotes: list.batchNotes ?? {} } }
       }
       const date = String(body?.date ?? '').trim()
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) && !/^b:/.test(date)) return { status: 400, body: { error: 'invalid date' } }
+      if ('note' in (body || {})) {
+        const note = String(body?.note ?? '').trim()
+        if (note.length > 500) return { status: 409, body: { ok: false, error: '备注过长' } }
+        if (note) list.batchNotes[date] = note
+        else delete list.batchNotes[date]
+        await app.listsStore.updateBatchNotes(listId, list.batchNotes)
+        console.log('[list ~]   ', listId, 'batch note', date, '->', note || '(空)')
+        return { status: 200, body: { ok: true, batchNotes: list.batchNotes } }
+      }
       const name = String(body?.name ?? '').trim()
       if (name.length > 40) return { status: 409, body: { ok: false, error: '标签过长' } }
       if (name) list.batchNames[date] = name
       else delete list.batchNames[date]
-      await app.listsStore.updateBatchNames(listId, list.batchNames, list.batchOrder)
+      await app.listsStore.updateBatchNames(listId, list.batchNames, list.batchOrder, list.batchNotes)
       console.log('[list ~]   ', listId, 'batch', date, '->', name || '(日期)')
-      return { status: 200, body: { ok: true, batchNames: list.batchNames } }
+      return { status: 200, body: { ok: true, batchNames: list.batchNames, batchNotes: list.batchNotes ?? {} } }
     }
 
     // DELETE /api/lists/:id/words/:text  — remove one item
@@ -661,7 +670,7 @@ export async function handleApi(method, pathname, searchParams, body, app) {
         if (batchKey && batchName) list.batchNames[batchKey] = batchName
         await app.listsStore.updateWordBatch(
           listId, target, batchKey,
-          batchKey ? { names: list.batchNames, order: list.batchOrder } : undefined,
+          batchKey ? { names: list.batchNames, order: list.batchOrder, notes: list.batchNotes } : undefined,
         )
         console.log('[word ~]   ', target, 'moved to batch', batchKey || '(date)')
         return { status: 200, body: { ok: true } }
@@ -757,7 +766,7 @@ export async function handleApi(method, pathname, searchParams, body, app) {
       if (importBatchKey && importBatchName && fresh.length > 0) list.batchNames[importBatchKey] = importBatchName
       await app.listsStore.insertWords(
         listId, freshItems,
-        importBatchKey && freshItems.length ? { names: list.batchNames, order: list.batchOrder } : undefined,
+        importBatchKey && freshItems.length ? { names: list.batchNames, order: list.batchOrder, notes: list.batchNotes } : undefined,
       )
       // 中文已在批量查询阶段确定；导入后最多后台补音标，不重新翻译、不覆盖中文快照。
       const queued = await enqueuePhoneticPrefetch(fresh, app)

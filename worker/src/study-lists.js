@@ -57,18 +57,36 @@ function normalizeBatchOrder(value) {
   return [...new Set(value.map(item => String(item ?? '').trim()).filter(Boolean))]
 }
 
+function normalizeBatchNotes(value) {
+  const raw = value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+  const notes = {}
+  for (const [key, note] of Object.entries(raw)) {
+    const text = String(note ?? '').trim()
+    if (key && text) notes[key] = text
+  }
+  return notes
+}
+
 function parseBatchMeta(value) {
   const parsed = value && typeof value === 'object' && !Array.isArray(value) ? value : {}
   if (parsed.names && typeof parsed.names === 'object' && !Array.isArray(parsed.names)) {
-    return { names: normalizeBatchNames(parsed.names), order: normalizeBatchOrder(parsed.order) }
+    return {
+      names: normalizeBatchNames(parsed.names),
+      order: normalizeBatchOrder(parsed.order),
+      notes: normalizeBatchNotes(parsed.notes),
+    }
   }
   // 兼容旧版直接保存 { batchKey: batchName } 的数据。
-  return { names: normalizeBatchNames(parsed), order: [] }
+  return { names: normalizeBatchNames(parsed), order: [], notes: {} }
 }
 
 function batchMetaJson(value) {
   const meta = value && typeof value === 'object' && !Array.isArray(value) ? value : {}
-  return json({ names: normalizeBatchNames(meta.names ?? meta), order: normalizeBatchOrder(meta.order) })
+  return json({
+    names: normalizeBatchNames(meta.names ?? meta),
+    order: normalizeBatchOrder(meta.order),
+    notes: normalizeBatchNotes(meta.notes),
+  })
 }
 
 /**
@@ -289,7 +307,7 @@ export function createStudyListsStore(db) {
     const batch = parseBatchMeta(parseJson(row.batch_names_json, {}))
     return {
       id: row.id, name: row.name, createdAt: Number(row.created_at),
-      batchNames: batch.names, batchOrder: batch.order, words: [],
+      batchNames: batch.names, batchOrder: batch.order, batchNotes: batch.notes, words: [],
     }
   }
 
@@ -363,10 +381,19 @@ export function createStudyListsStore(db) {
     return changed
   }
 
-  async function updateBatchNames(listId, batchNames, batchOrder) {
+  async function updateBatchNames(listId, batchNames, batchOrder, batchNotes = {}) {
     return await db.run(
       'UPDATE lists SET batch_names_json = ? WHERE id = ?',
-      batchMetaJson({ names: batchNames, order: batchOrder }), String(listId),
+      batchMetaJson({ names: batchNames, order: batchOrder, notes: batchNotes }), String(listId),
+    )
+  }
+
+  async function updateBatchNotes(listId, batchNotes) {
+    const row = await db.first('SELECT batch_names_json FROM lists WHERE id = ?', String(listId))
+    const current = parseBatchMeta(parseJson(row?.batch_names_json, {}))
+    return await db.run(
+      'UPDATE lists SET batch_names_json = ? WHERE id = ?',
+      batchMetaJson({ names: current.names, order: current.order, notes: batchNotes }), String(listId),
     )
   }
 
@@ -375,7 +402,7 @@ export function createStudyListsStore(db) {
     const current = parseBatchMeta(parseJson(row?.batch_names_json, {}))
     return await db.run(
       'UPDATE lists SET batch_names_json = ? WHERE id = ?',
-      batchMetaJson({ names: current.names, order: batchOrder }), String(listId),
+      batchMetaJson({ names: current.names, order: batchOrder, notes: current.notes }), String(listId),
     )
   }
 
@@ -430,7 +457,7 @@ export function createStudyListsStore(db) {
   return {
     resetStats, selectWords, listName, listMeta, nameExists, insertList, renameList, deleteList,
     insertWords, updateWordContent, updateWordBatch, removeWords, setSuspended, updateBatchNames, saveWordProgress, adjustTallyStats,
-    updateBatchOrder, listSummaries, listWords, batchNames, batchMeta, listIdsForWord, wordsNeedingRepair,
+    updateBatchNotes, updateBatchOrder, listSummaries, listWords, batchNames, batchMeta, listIdsForWord, wordsNeedingRepair,
     wordsMissingPhonetic, wordsMissingAudio, itemsMissingPhonetic, syncPhonetics,
     activePlanRows, itemsMissingTranslation, syncTranslations,
   }

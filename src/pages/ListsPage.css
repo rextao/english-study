@@ -217,7 +217,15 @@
   color: var(--color-text-muted);
 }
 
-.word-batch__rename { margin-left: auto; }
+.word-batch__note { margin-left: auto; }
+
+.word-batch__rename { margin-left: 0; }
+
+.word-batch-note__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
 
 .word-batch__draft { max-width: 260px; }
 

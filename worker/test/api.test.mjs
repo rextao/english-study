@@ -283,6 +283,23 @@ check('重命名分组不改变自定义顺序',
   r.body?.batchNames?.['2026-09-15'] === '秋词汇-保序'
   && JSON.stringify(r.body?.batchOrder) === JSON.stringify(['b:custom-order', '2026-09-15']), r.body)
 
+// 分组备注：PATCH note 保存 / 读取 / 清空 / 不影响名字和顺序
+r = await call('PATCH', '/api/lists/' + batchListId + '/batches', { date: '2026-09-15', note: '这一批是秋季课程' })
+check('PATCH 分组备注成功', r.status === 200 && r.body?.ok === true && r.body.batchNotes['2026-09-15'] === '这一批是秋季课程', r.body)
+r = await call('GET', '/api/lists/' + batchListId + '/batches')
+check('GET 返回分组备注且名字顺序不变',
+  r.body?.batchNotes?.['2026-09-15'] === '这一批是秋季课程'
+  && r.body?.batchNames?.['2026-09-15'] === '秋词汇-保序'
+  && JSON.stringify(r.body?.batchOrder) === JSON.stringify(['b:custom-order', '2026-09-15']), r.body)
+r = await call('PATCH', '/api/lists/' + batchListId + '/batches', { date: '2026-09-15', name: '新名2' })
+r = await call('GET', '/api/lists/' + batchListId + '/batches')
+check('重命名不丢分组备注', r.body?.batchNotes?.['2026-09-15'] === '这一批是秋季课程', r.body)
+r = await call('PATCH', '/api/lists/' + batchListId + '/batches', { date: '2026-09-15', note: '' })
+r = await call('GET', '/api/lists/' + batchListId + '/batches')
+check('空串删除分组备注', !('2026-09-15' in (r.body?.batchNotes ?? {})), r.body)
+r = await call('PATCH', '/api/lists/' + batchListId + '/batches', { date: '2026-09-15', note: 'x'.repeat(501) })
+check('501 字备注 -> 409 备注过长', r.status === 409 && r.body?.error === '备注过长', r.body)
+
 // 重复单词永远留在旧批次：addedAt 不变
 r = await call('POST', '/api/lists/' + batchListId + '/import', { items: [{ text: 'batch-dup' }] })
 check('首次导入 batch-dup added=1', r.body?.added === 1, r.body)

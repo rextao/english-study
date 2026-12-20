@@ -8,7 +8,7 @@ import { SpeakerButton } from '../components/SpeakerButton'
 import { WordMeaningEditor } from '../components/WordMeaningEditor'
 import type { WordMeaningPayload } from '../components/WordMeaningEditor'
 import { formatTranslationOptions, selectedTranslationOptions } from '../utils/translations'
-import { Button, Checkbox, Input, Popconfirm, Select, Tag } from '../ui'
+import { Button, Checkbox, Input, Modal, Popconfirm, Select, Tag, TextArea } from '../ui'
 import type { SelectOption } from '../ui'
 import { primaryVocabIdForWord } from '../utils/vocabOrder'
 import { stopSpeech } from '../utils/speech'
@@ -69,7 +69,7 @@ interface ListsPageProps {
 export function ListsPage({ libraries, getLabelById, study, onManageLists }: ListsPageProps) {
   const {
     lists, loading,
-    fetchListWords, removeItem, removeItems, fetchBatches, fetchBatchMeta, renameBatch, reorderBatches, moveItemBatch,
+    fetchListWords, removeItem, removeItems, fetchBatches, fetchBatchMeta, renameBatch, setBatchNote, reorderBatches, moveItemBatch,
     updateItemTranslations,
   } = study
 
@@ -90,9 +90,14 @@ export function ListsPage({ libraries, getLabelById, study, onManageLists }: Lis
   // 分组展示：默认开启；batchNames 是各日期的显示名（可重命名）
   const [showBatches, setShowBatches]   = useState(true)
   const [batchNames, setBatchNames]     = useState<Record<string, string>>({})
+  const [batchNotes, setBatchNotes]     = useState<Record<string, string>>({})
   const [batchOrder, setBatchOrder]     = useState<string[]>([])
   const [editingBatch, setEditingBatch] = useState<string | null>(null)
   const [batchDraft, setBatchDraft]     = useState('')
+  // 正在编辑备注的那个分组（null = 没打开弹窗）
+  const [noteBatch, setNoteBatch]       = useState<string | null>(null)
+  const [noteDraft, setNoteDraft]       = useState('')
+  const [savingNote, setSavingNote]     = useState(false)
   // 已折叠的分组（日期串集合），点分组标题切换
   const [collapsed, setCollapsed]       = useState<Set<string>>(new Set())
   const [moveBatchKey, setMoveBatchKey] = useState('')
@@ -127,9 +132,12 @@ export function ListsPage({ libraries, getLabelById, study, onManageLists }: Lis
     fetchBatchMeta(selectedId).then(meta => {
       if (!alive) return
       setBatchNames(meta.names)
+      setBatchNotes(meta.notes)
       setBatchOrder(meta.order)
       setEditingBatch(null)
       setBatchDraft('')
+      setNoteBatch(null)
+      setNoteDraft('')
       setCollapsed(new Set())
     })
     return () => { alive = false }
@@ -273,6 +281,27 @@ export function ListsPage({ libraries, getLabelById, study, onManageLists }: Lis
     const updated = await renameBatch(selectedId, key, name)
     if (updated == null) { setError('分组重命名失败，请确认云端服务可用'); return }
     setBatchNames(updated)
+  }
+
+  /** 打开分组备注弹窗：草稿回填已有备注 */
+  function startBatchNote(key: string) {
+    setNoteBatch(key)
+    setNoteDraft(batchNotes[key] ?? '')
+  }
+
+  /** 保存分组备注：空串 = 删除备注 */
+  async function handleBatchNoteSave() {
+    const key = noteBatch
+    if (!key) return
+    setError('')
+    setSavingNote(true)
+    const updated = await setBatchNote(selectedId, key, noteDraft.trim())
+    setSavingNote(false)
+    if (updated == null) { setError('分组备注保存失败，请确认云端服务可用'); return }
+    setBatchNotes(updated)
+    setNoteBatch(null)
+    setNoteDraft('')
+    setNotice('已保存分组备注')
   }
 
   /** 复制当前分组里的英文单词；句子不作为单词复制，词之间用英文逗号分隔。 */
@@ -756,6 +785,16 @@ export function ListsPage({ libraries, getLabelById, study, onManageLists }: Lis
                         复制
                       </Button>
                       <Button
+                        className="word-batch__note"
+                        type="link"
+                        size="small"
+                        title={batchNotes[key] ? '备注：' + batchNotes[key] : '添加分组备注'}
+                        aria-label={batchNotes[key] ? '分组备注：' + batchNotes[key] : '添加分组备注'}
+                        onClick={e => { e.stopPropagation(); startBatchNote(key) }}
+                      >
+                        备注
+                      </Button>
+                      <Button
                         className="word-batch__rename"
                         type="link"
                         size="small"
@@ -783,6 +822,38 @@ export function ListsPage({ libraries, getLabelById, study, onManageLists }: Lis
         <ul className="word-rows">
           {visibleWords.map(item => renderRow(item))}
         </ul>
+      )}
+
+      {noteBatch && (
+        <Modal
+          open
+          title="分组备注"
+          description={(batchNames[noteBatch] || batchTitle(noteBatch)) + ' · 留空保存可删除备注'}
+          onClose={() => setNoteBatch(null)}
+          footer={
+            <div className="word-batch-note__footer">
+              <Button size="small" onClick={() => setNoteBatch(null)}>取消</Button>
+              <Button
+                type="primary"
+                size="small"
+                loading={savingNote}
+                onClick={() => { void handleBatchNoteSave() }}
+              >
+                保存
+              </Button>
+            </div>
+          }
+        >
+          <TextArea
+            rows={4}
+            maxLength={500}
+            value={noteDraft}
+            placeholder="写点这个分组的备注..."
+            aria-label="分组备注内容"
+            autoFocus
+            onChange={e => setNoteDraft(e.target.value)}
+          />
+        </Modal>
       )}
 
       {editingMeaning && (

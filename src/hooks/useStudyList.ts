@@ -55,12 +55,15 @@ export type StudyListApi = ReturnType<typeof useStudyList>
 export interface BatchMeta {
   names: Record<string, string>
   order: string[]
+  notes: Record<string, string>
 }
 
 interface BatchMetaResponse {
   names?: Record<string, string>
+  notes?: Record<string, string>
   order?: string[]
   batchNames?: Record<string, string>
+  batchNotes?: Record<string, string>
   batchOrder?: string[]
 }
 
@@ -170,8 +173,12 @@ export function useStudyList() {
       const data = await queryApi<BatchMetaResponse>(listPath(listId) + '/batches', {}, {
         staleTime: 5 * 60_000, tags: ['list-batches:' + listId],
       })
-      return { names: data.names ?? data.batchNames ?? {}, order: Array.isArray(data.order) ? data.order : (data.batchOrder ?? []) }
-    } catch { return { names: {}, order: [] } }
+      return {
+        names: data.names ?? data.batchNames ?? {},
+        order: Array.isArray(data.order) ? data.order : (data.batchOrder ?? []),
+        notes: data.notes ?? data.batchNotes ?? {},
+      }
+    } catch { return { names: {}, order: [], notes: {} } }
   }, [])
 
   /** 读取列表的分组显示名（按导入自然日分组） */
@@ -188,6 +195,16 @@ export function useStudyList() {
     if (reply.offline || !reply.data?.ok) return null
     invalidateApiCache(['list-batches:' + listId, 'lists'])
     return reply.data.batchNames ?? {}
+  }, [])
+
+  /** 保存某个分组的备注；note 空串=删掉备注；服务不可用/失败返回 null */
+  const setBatchNote = useCallback(async (listId: string, date: string, note: string): Promise<Record<string, string> | null> => {
+    const reply = await request<{ ok: boolean; batchNotes?: Record<string, string> }>(
+      listPath(listId) + '/batches', jsonInit('PATCH', { date, note })
+    )
+    if (reply.offline || !reply.data?.ok) return null
+    invalidateApiCache(['list-batches:' + listId, 'lists'])
+    return reply.data.batchNotes ?? {}
   }, [])
 
   /** 保存分组顺序；只影响当前列表的分组展示顺序。 */
@@ -289,7 +306,7 @@ export function useStudyList() {
     lists, loading, offline,
     fetchLists, createList, renameList, deleteList,
     addItem, importItems, fetchListWords, removeItem, removeItems,
-    fetchBatches, fetchBatchMeta, renameBatch, reorderBatches,
+    fetchBatches, fetchBatchMeta, renameBatch, setBatchNote, reorderBatches,
     updateItemSenses, moveItemBatch, getWordListIds, getListName,
     updateItemTranslations,
   }
