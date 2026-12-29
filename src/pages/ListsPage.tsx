@@ -693,6 +693,7 @@ export function ListsPage({ libraries, getLabelById, study, onManageLists }: Lis
         <div className="word-batches">
           {visibleBatches.map(([key, items]) => {
             const isCollapsed = collapsed.has(key)
+            const note = batchNotes[key]?.trim() ?? ''
             return (
               <Fragment key={key}>
                 {dropTarget?.key === key && dropTarget.placement === 'before' && (
@@ -784,16 +785,25 @@ export function ListsPage({ libraries, getLabelById, study, onManageLists }: Lis
                       >
                         复制
                       </Button>
-                      <Button
-                        className="word-batch__note"
-                        type="link"
-                        size="small"
-                        title={batchNotes[key] ? '备注：' + batchNotes[key] : '添加分组备注'}
-                        aria-label={batchNotes[key] ? '分组备注：' + batchNotes[key] : '添加分组备注'}
-                        onClick={e => { e.stopPropagation(); startBatchNote(key) }}
+                      <span
+                        className="word-batch__note-wrap"
+                        title={note ? '' : '添加分组备注'}
                       >
-                        备注
-                      </Button>
+                        <Button
+                          className={'word-batch__note' + (note ? ' word-batch__note--filled' : '')}
+                          type="link"
+                          size="small"
+                          aria-label={note ? '分组备注：' + note : '添加分组备注'}
+                          onClick={e => { e.stopPropagation(); startBatchNote(key) }}
+                        >
+                          备注
+                        </Button>
+                        {note && (
+                          <div className="word-batch__note-tooltip" role="tooltip">
+                            {note}
+                          </div>
+                        )}
+                      </span>
                       <Button
                         className="word-batch__rename"
                         type="link"

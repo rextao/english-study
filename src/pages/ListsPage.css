@@ -217,7 +217,66 @@
   color: var(--color-text-muted);
 }
 
-.word-batch__note { margin-left: auto; }
+.word-batch__note-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+}
+
+/* 有备注时在按钮右上角点一个小圆点，便于直接看出哪些分组写了备注 */
+.word-batch__note--filled {
+  position: relative;
+}
+
+.word-batch__note--filled::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: -4px;
+  width: 5px;
+  height: 5px;
+  border-radius: var(--radius-full);
+  background: var(--color-primary);
+}
+
+.word-batch__note-tooltip {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 8px);
+  right: 0;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 48px));
+  padding: 10px 12px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.55;
+  text-align: left;
+  white-space: pre-wrap;
+  word-break: break-word;
+  cursor: default;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition: opacity .15s ease, transform .15s ease, visibility .15s ease;
+}
+
+.word-batch__note-wrap:hover .word-batch__note-tooltip,
+.word-batch__note-wrap:focus-within .word-batch__note-tooltip {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .word-batch__note-tooltip { transition: none; }
+}
 
 .word-batch__rename { margin-left: 0; }
 
