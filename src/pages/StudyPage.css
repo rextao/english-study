@@ -366,8 +366,15 @@
   margin-left: auto;
 }
 
-/* 本周期单词的模糊搜索框，宽度收窄免得占满整行 */
-.study-day__search { margin-top: 10px; max-width: 340px; }
+/* 本周期单词的模糊搜索框与排序按钮，宽度收窄免得占满整行 */
+.study-day__search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  max-width: 440px;
+}
+.study-day__search .ui-btn { flex-shrink: 0; }
 
 .study-day__note { margin-top: 10px; }
 

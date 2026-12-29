@@ -285,6 +285,8 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
 
   /** 复习面板里的单词搜索：模糊匹配本周期（当前天 / 当前周）要复习的词 */
   const [reviewSearch, setReviewSearch] = useState('')
+  /** 复习面板是否按添加到列表的时间倒序排列（默认按字母） */
+  const [sortByAdded, setSortByAdded] = useState(false)
 
   /** 各周背词任务（周一 0 点 → 任务），复习面板标记和月历图标共用 */
   const [weekTasks, setWeekTasks] = useState<Map<number, ReciteTask>>(new Map())
@@ -531,17 +533,18 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
     )
   }, [weekTaskLoading, weekTask, activeWeek, thisWeek, onOpenReciteTasks])
 
-  /** 本周期单词模糊搜索：匹配单词、音标或中文词义，大小写与空白不敏感 */
+  /** 本周期单词模糊搜索：匹配单词、音标或中文词义，大小写与空白不敏感；可选按添加时间倒序 */
   const visibleItems = useMemo(() => {
     const query = keyOf(reviewSearch)
-    if (!query) return activeItems
-    return activeItems.filter(item => (
+    const matched = !query ? activeItems : activeItems.filter(item => (
       keyOf(displayTextOf(item)) + ' ' + keyOf(item.phonetic ?? '') + ' ' + keyOf(item.translation ?? '')
     ).includes(query))
-  }, [activeItems, reviewSearch])
-  /** 本周词条较多时，按当前可见结果生成左侧首字母导航。 */
+    if (!sortByAdded) return matched
+    return matched.slice().sort((a, b) => (b.addedAt - a.addedAt) || a.word.localeCompare(b.word, 'en'))
+  }, [activeItems, reviewSearch, sortByAdded])
+  /** 本周词条较多时，按当前可见结果生成左侧首字母导航（按添加时间排序时不按字母分组，隐藏导航）。 */
   const reviewLetterNav = useMemo(() => {
-    if (!isWeek || activeItems.length <= 20) return []
+    if (sortByAdded || !isWeek || activeItems.length <= 20) return []
     const letters: string[] = []
     for (const item of visibleItems) {
       const match = /^[^a-zA-Z]*([a-zA-Z])/.exec(displayTextOf(item))
@@ -549,7 +552,7 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
       if (!letters.includes(letter)) letters.push(letter)
     }
     return letters
-  }, [activeItems.length, isWeek, visibleItems])
+  }, [sortByAdded, activeItems.length, isWeek, visibleItems])
   const [activeReviewLetter, setActiveReviewLetter] = useState('')
 
   useEffect(() => {
@@ -1258,6 +1261,15 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
                 onChange={event => setReviewSearch(event.target.value)}
                 onClear={() => setReviewSearch('')}
               />
+              <Button
+                size="small"
+                type={sortByAdded ? 'primary' : undefined}
+                aria-pressed={sortByAdded}
+                title={sortByAdded ? '切回按字母顺序排列' : '按添加到学习列表的时间从新到旧排列'}
+                onClick={() => setSortByAdded(v => !v)}
+              >
+                {sortByAdded ? '恢复字母排序' : '按添加时间倒序'}
+              </Button>
             </div>
           )}
 
