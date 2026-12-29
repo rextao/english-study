@@ -1,9 +1,10 @@
 import { useState } from 'react'
+import { useLearningAchievements } from '../hooks/useLearningRecords'
 import { StudyGoal } from '../components/StudyGoal'
 import type { StudyPlanApi } from '../hooks/useStudyPlan'
 import type { GoalCycleConfig, GoalPhaseConfig, GoalGradeConfig } from '../config/goalMilestones'
 import { GOAL_FINAL_TARGET, GOAL_GRADE_CONFIG, GOAL_MILESTONE_CONFIG, GOAL_WORD_TARGET_CONFIG } from '../config/goalMilestones'
-import type { StudyPlanItem, VocabLibraryInfo } from '../types/vocab'
+import type { LearningAchievement, VocabLibraryInfo } from '../types/vocab'
 import './GoalPage.css'
 
 type CycleStatus = 'completed' | 'current' | 'upcoming'
@@ -76,7 +77,8 @@ function wordKey(word: string): string {
   return word.trim().toLowerCase().replace(/\s+/g, ' ')
 }
 
-function buildGoalWordStats(items: StudyPlanItem[]): GoalWordStats {
+/** 成果账本（与学习成果页同源）：服务端已按单词聚合，这里统计各项次数 > 0 的词数；字段名沿用词条的 spelling / reading / remembered 计数 */
+function buildGoalWordStats(items: LearningAchievement[]): GoalWordStats {
   const words = new Map<string, { spelling: number; reading: number; meaning: number }>()
   for (const item of items) {
     const key = wordKey(item.word)
@@ -124,7 +126,9 @@ export function GoalPage({ libraries, getLabelById, plan }: GoalPageProps) {
   const nextNodeDateText = nextCycle ? timelineDate(nextCycle.start) : timelineDate(GOAL_FINAL_TARGET.date)
   const nextNodeStart = currentCycle ? dateAtStart(currentCycle.start) : timelineStart
   const nextNodeProgress = timelinePosition(now, nextNodeStart, nextNodeDate)
-  const goalWordStats = buildGoalWordStats(plan.plan.items)
+  // 目标进度是累计成果，读永久学习记录（全部词库），不受删词 / 撤销学习计划影响
+  const achievements = useLearningAchievements('')
+  const goalWordStats = buildGoalWordStats(achievements.items)
   const selectedTargetIndex = selectedCycle ? cycles.findIndex(cycle => cycle.id === selectedCycle.id) : 0
   const selectedTarget = GOAL_WORD_TARGET_CONFIG[selectedTargetIndex] ?? GOAL_WORD_TARGET_CONFIG[0]
   const overallTarget = GOAL_WORD_TARGET_CONFIG[GOAL_WORD_TARGET_CONFIG.length - 1].count
@@ -321,12 +325,17 @@ export function GoalPage({ libraries, getLabelById, plan }: GoalPageProps) {
             <p>把当前阶段拆成可执行的词库目标，已毕业、学习中和未开始一目了然。</p>
           </div>
         </div>
+        {achievements.error && (
+          <div className="callout callout--warn goal-page__notice">
+            学习成果读取失败：{achievements.error}
+          </div>
+        )}
         {plan.offline && (
           <div className="callout callout--warn goal-page__notice">
             云端连接失败，词库目标进度暂时可能不是最新数据。
           </div>
         )}
-        {plan.loading && (
+        {(plan.loading || achievements.loading) && (
           <p className="hint goal-page__loading"><span className="ui-spin" aria-hidden="true" />正在同步目标进度...</p>
         )}
         <StudyGoal libraries={libraries} items={plan.plan.items} getLabelById={getLabelById} />
