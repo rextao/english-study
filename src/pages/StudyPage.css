@@ -74,33 +74,48 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
-.study-action {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  grid-template-areas: "icon btn";
+.study-tile {
+  display: flex;
   align-items: center;
-  gap: 12px 14px;
-  padding: 16px;
+  gap: 14px;
+  padding: 18px 20px;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg, 12px);
+  border-radius: 14px;
   background: var(--color-surface, #fff);
-  transition: box-shadow .15s, border-color .15s;
+  color: var(--color-text, #1f2937);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: transform .15s, box-shadow .15s, border-color .15s;
 }
-.study-action:hover { box-shadow: var(--shadow-md, 0 4px 14px rgba(0,0,0,.08)); }
-.study-action__icon {
-  grid-area: icon;
+.study-tile:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: var(--color-primary, #4f6ef7);
+  box-shadow: 0 6px 18px rgba(79, 110, 247, .16);
+}
+.study-tile:disabled { opacity: .5; cursor: not-allowed; }
+.study-tile__icon {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  flex: none;
+  width: 42px;
+  height: 42px;
   border-radius: 12px;
-  font-size: 22px;
-  background: var(--color-primary-soft, #eef2ff);
+  background: rgba(79, 110, 247, .1);
+  color: var(--color-primary, #4f6ef7);
 }
-.study-action__body { grid-area: body; min-width: 0; }
-.study-action__title { margin: 0 0 2px; font-size: 16px; font-weight: 600; }
-.study-action__desc { margin: 0; font-size: 13px; line-height: 1.5; color: var(--color-text-muted); }
-.study-action > .ui-btn { grid-area: btn; width: 100%; justify-content: center; }
+.study-tile__text { flex: 1; }
+.study-tile__arrow { opacity: .45; transition: transform .15s, opacity .15s; }
+.study-tile:hover:not(:disabled) .study-tile__arrow { opacity: 1; transform: translateX(3px); }
+.study-tile--primary {
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--color-primary, #4f6ef7), #7b5cf5);
+  color: #fff;
+}
+.study-tile--primary:hover:not(:disabled) { border-color: transparent; box-shadow: 0 8px 22px rgba(95, 100, 245, .35); }
+.study-tile--primary .study-tile__icon { background: rgba(255, 255, 255, .2); color: #fff; }
 @media (max-width: 720px) {
   .study-start__grid { grid-template-columns: 1fr; }
 }

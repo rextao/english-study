@@ -1103,27 +1103,38 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
 
       <section className="card card--pad study-start">
         <div className="study-start__grid">
-          <div className="study-action">
-            <div className="study-action__icon" aria-hidden="true">📖</div>
-            <Button
-              type="primary"
-              loading={busy === 'start'}
-              disabled={wordsLoading || newWords.length === 0 || busy !== ''}
-              onClick={openPick}
-            >
-              学习新词
-            </Button>
-          </div>
+          <button
+            type="button"
+            className="study-tile study-tile--primary"
+            disabled={wordsLoading || newWords.length === 0 || busy !== ''}
+            onClick={openPick}
+          >
+            <span className="study-tile__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M2 4h6a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z" />
+                <path d="M22 4h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7z" />
+              </svg>
+            </span>
+            <span className="study-tile__text">{busy === 'start' ? '正在开始…' : '学习新词'}</span>
+            <span className="study-tile__arrow" aria-hidden="true">→</span>
+          </button>
 
-          <div className="study-action">
-            <div className="study-action__icon" aria-hidden="true">🖨️</div>
-            <Button
-              disabled={wordsLoading || words.length === 0 || busy !== ''}
-              onClick={openCardPick}
-            >
-              选择单词并打印
-            </Button>
-          </div>
+          <button
+            type="button"
+            className="study-tile"
+            disabled={wordsLoading || words.length === 0 || busy !== ''}
+            onClick={openCardPick}
+          >
+            <span className="study-tile__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M6 9V3h12v6" />
+                <rect x="6" y="14" width="12" height="7" rx="1" />
+                <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+              </svg>
+            </span>
+            <span className="study-tile__text">选择单词并打印</span>
+            <span className="study-tile__arrow" aria-hidden="true">→</span>
+          </button>
         </div>
 
         {progress && (
