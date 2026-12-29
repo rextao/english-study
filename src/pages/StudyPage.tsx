@@ -1102,32 +1102,40 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
       )}
 
       <section className="card card--pad study-start">
-        <div className="study-start__row">
-          <span className="study-start__label">学习新词</span>
-          <Button
-            type="primary"
-            loading={busy === 'start'}
-            disabled={wordsLoading || newWords.length === 0 || busy !== ''}
-            onClick={openPick}
-          >
-            学习新词
-          </Button>
-          <span className="hint">
-            {wordsLoading ? '加载词条中...' : '可选 ' + newWords.length + ' 个，选好点确定即开始学习'}
-          </span>
-        </div>
+        <div className="study-start__grid">
+          <div className="study-action">
+            <div className="study-action__icon" aria-hidden="true">📖</div>
+            <div className="study-action__body">
+              <h3 className="study-action__title">学习新词</h3>
+              <p className="study-action__desc">
+                {wordsLoading ? '加载词条中...' : '可选 ' + newWords.length + ' 个新词，选好确定后直接开始学习'}
+              </p>
+            </div>
+            <Button
+              type="primary"
+              loading={busy === 'start'}
+              disabled={wordsLoading || newWords.length === 0 || busy !== ''}
+              onClick={openPick}
+            >
+              学习新词
+            </Button>
+          </div>
 
-        <div className="study-start__row">
-          <span className="study-start__label">打印</span>
-          <Button
-            disabled={wordsLoading || words.length === 0 || busy !== ''}
-            onClick={openCardPick}
-          >
-            选择单词并打印
-          </Button>
-          <span className="hint">
-            {wordsLoading ? '加载词条中...' : '列表共 ' + words.length + ' 个词，可只打印或打印并学习'}
-          </span>
+          <div className="study-action">
+            <div className="study-action__icon" aria-hidden="true">🖨️</div>
+            <div className="study-action__body">
+              <h3 className="study-action__title">选词打印</h3>
+              <p className="study-action__desc">
+                {wordsLoading ? '加载词条中...' : '列表共 ' + words.length + ' 个词，可只打印，或打印并开始学习'}
+              </p>
+            </div>
+            <Button
+              disabled={wordsLoading || words.length === 0 || busy !== ''}
+              onClick={openCardPick}
+            >
+              选择单词并打印
+            </Button>
+          </div>
         </div>
 
         {progress && (

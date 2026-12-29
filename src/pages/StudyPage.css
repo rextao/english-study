@@ -68,29 +68,41 @@
 }
 .study-header__list .field-label { margin: 0; white-space: nowrap; }
 
-/* 卡片内每一行一件事：左边小标题，右边按钮 */
-.study-start__row {
-  display: flex;
+/* 两个入口并排成操作卡：图标 + 标题 / 说明 + 按钮 */
+.study-start__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.study-action {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-areas: "icon body" "btn btn";
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
+  gap: 12px 14px;
+  padding: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg, 12px);
+  background: var(--color-surface, #fff);
+  transition: box-shadow .15s, border-color .15s;
 }
-.study-start__row + .study-start__row {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--color-border);
+.study-action:hover { box-shadow: var(--shadow-md, 0 4px 14px rgba(0,0,0,.08)); }
+.study-action__icon {
+  grid-area: icon;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  font-size: 22px;
+  background: var(--color-primary-soft, #eef2ff);
 }
-.study-start__label {
-  width: 64px;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.study-start__picked {
-  margin-right: auto;
-  font-size: 13px;
-  color: var(--color-text-muted);
-  font-variant-numeric: tabular-nums;
+.study-action__body { grid-area: body; min-width: 0; }
+.study-action__title { margin: 0 0 2px; font-size: 16px; font-weight: 600; }
+.study-action__desc { margin: 0; font-size: 13px; line-height: 1.5; color: var(--color-text-muted); }
+.study-action > .ui-btn { grid-area: btn; width: 100%; justify-content: center; }
+@media (max-width: 720px) {
+  .study-start__grid { grid-template-columns: 1fr; }
 }
 
 .study-start__progress { margin-top: 10px; }
