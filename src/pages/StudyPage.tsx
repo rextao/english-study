@@ -282,6 +282,8 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
   const [mode, setMode]                 = useState<StudyMarkScope>('week')
   /** 每个词独立记录操作状态，不阻塞其他词的打卡 */
   const [wordBusy, setWordBusy]         = useState<Record<string, WordAction | undefined>>({})
+  /** 「全部移出计划」请求中 */
+  const [suspendAllBusy, setSuspendAllBusy] = useState(false)
 
   /** 复习面板里的单词搜索：模糊匹配本周期（当前天 / 当前周）要复习的词 */
   const [reviewSearch, setReviewSearch] = useState('')
@@ -986,8 +988,31 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
       if (!result.ok) failed++
     }
     if (failed > 0) setError('部分词打卡失败，请确认云端服务可用')
-    else setNotice(count + ' 个词已进入下一轮复习。')
+    else     setNotice(count + ' 个词已进入下一轮复习。')
     setReloadToken(t => t + 1)
+  }
+
+  /** 把当前面板（所选天 / 周）里的词全部暂时移出学习计划；按列表分组调用接口 */
+  async function handleSuspendAll() {
+    if (activeItems.length === 0 || suspendAllBusy) return
+    setError('')
+    setNotice('')
+    setSuspendAllBusy(true)
+    try {
+      const groups = groupByList(activeItems)
+      let suspended = 0
+      for (const [id, wordList] of Array.from(groups.entries())) {
+        const result = await plan.suspendWords(id, wordList)
+        if (!result.ok) {
+          setError('全部移出失败：' + result.error)
+          return
+        }
+        suspended += result.suspended
+      }
+      setNotice(suspended + ' 个词已暂时移出学习计划。')
+    } finally {
+      setSuspendAllBusy(false)
+    }
   }
 
   /** 渲染复习面板里的单行词条（平铺和分组视图共用） */
@@ -1391,6 +1416,18 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
                     <Button type="primary" size="small">全部下一轮</Button>
                   </Popconfirm>
                 )}
+                <Popconfirm
+                  title={isWeek ? '把本周的 ' + activeItems.length + ' 个词全部暂时移出学习计划？' : '把今天的 ' + activeItems.length + ' 个词全部暂时移出学习计划？'}
+                  description="只隐藏计划，不清除记忆曲线和统计；之后可在挑词弹窗里重新选回"
+                  okText="全部移出"
+                  danger
+                  placement="bottomRight"
+                  onConfirm={() => { void handleSuspendAll() }}
+                >
+                  <Button size="small" danger loading={suspendAllBusy} disabled={busy !== '' || suspendAllBusy}>
+                    全部移出计划
+                  </Button>
+                </Popconfirm>
               </div>
             )}
           </div>
