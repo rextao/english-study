@@ -270,6 +270,8 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
   const [pickOpen, setPickOpen]         = useState(false)
   const [draft, setDraft]               = useState<string[]>([])
   const [newWordSearch, setNewWordSearch] = useState('')
+  /** 挑词弹窗里是否同时显示「已暂时移出计划」的词（保留进度，选中后恢复） */
+  const [showSuspended, setShowSuspended] = useState(false)
   /** 自由打印弹窗：可选择列表里的任意词，只打印、不改变学习进度。 */
   const [cardPickOpen, setCardPickOpen] = useState(false)
   const [cardDraft, setCardDraft]       = useState<string[]>([])
@@ -357,8 +359,10 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
 
   /** 还没开始学的词才能选进新分组 */
   const newWords = useMemo(
-    () => words.filter(w => !w.startedAt || w.suspendedAt != null).sort((a, b) => a.word.localeCompare(b.word)),
-    [words]
+    () => words
+      .filter(w => !w.startedAt || (showSuspended && w.suspendedAt != null))
+      .sort((a, b) => a.word.localeCompare(b.word)),
+    [words, showSuspended]
   )
   /** 挑新词搜索：匹配单词或句子。 */
   const filteredNewWords = useMemo(() => {
@@ -1234,6 +1238,12 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
               onChange={event => setNewWordSearch(event.target.value)}
               onClear={() => setNewWordSearch('')}
             />
+            <Checkbox
+              checked={showSuspended}
+              onChange={e => setShowSuspended(e.target.checked)}
+            >
+              显示已移出计划的词
+            </Checkbox>
           </div>
           {newWordGroups.length === 0 ? (
             <p className="empty empty--inline">没有匹配的单词或句子。</p>
