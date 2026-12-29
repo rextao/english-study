@@ -211,7 +211,6 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
   const [listId, setListId]             = useState(DEFAULT_LIST_ID)
   const [words, setWords]               = useState<StudyWordItem[]>([])
   const [wordsLoading, setWordsLoading] = useState(false)
-  const [picked, setPicked]             = useState<string[]>([])
   const [busy, setBusy]                 = useState<BusyKind>('')
   const [progress, setProgress]         = useState<{ done: number; total: number } | null>(null)
   /** 右下角操作结果浮层：每次操作都弹一次（文案相同也靠自增 id 重新播放动画），成功 2.6s / 失败 5s 后自动消失 */
@@ -282,7 +281,6 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
   useEffect(() => {
     let alive = true
     setWordsLoading(true)
-    setPicked([])
     setNewWordSearch('')
     setCardDraft([])
     setCardSearch('')
@@ -622,7 +620,7 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
   const reviewOptions = { scope: (isWeek ? 'week' : 'day') as StudyMarkScope }
 
   function openPick() {
-    setDraft(picked)
+    setDraft([])
     setNewWordSearch('')
     setPickOpen(true)
     // 每次打开都刷新一次分组显示名，保证学习列表刚改过的名称立即生效
@@ -731,8 +729,9 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
     return await renderAB(win, requests, title) ? 'ok' : 'failed'
   }
 
-  async function handleStart(withPrint: boolean) {
-    if (picked.length === 0) return
+  /** 开始学习选中的词；withPrint 时先开打印页，卡片导出成功后才写学习状态 */
+  async function handleStart(withPrint: boolean, targets: string[]) {
+    if (targets.length === 0) return
     setError('')
     setNotice('')
     setBusy(withPrint ? 'print' : 'start')
@@ -741,7 +740,7 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
       + (isWeek ? fmtWeek(thisWeek) + ' 周批次' : fmtDate(startedAt) + ' 批次')
 
     if (withPrint) {
-      const requests = picked.map(word => {
+      const requests = targets.map(word => {
         const item = wordMap.get(word)
         return item ? toCardRequest(item) : {
           word,
@@ -766,8 +765,8 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
       }
     }
 
-    const freshWords = picked.filter(word => !wordMap.get(word)?.startedAt)
-    const suspendedWords = picked.filter(word => wordMap.get(word)?.suspendedAt != null)
+    const freshWords = targets.filter(word => !wordMap.get(word)?.startedAt)
+    const suspendedWords = targets.filter(word => wordMap.get(word)?.suspendedAt != null)
     const startRes = freshWords.length > 0
       ? await plan.startWords(listId, freshWords, startedAt, mode)
       : { ok: true as const, started: 0, skipped: 0 }
@@ -782,16 +781,18 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
         kind: 'start',
         scope: mode,
         printedAt: startedAt,
-        groups: [{ listId, words: picked }],
+        groups: [{ listId, words: targets }],
       })
       if (!saved.ok) recordError = '卡片已导出，但打印记录没保存：' + saved.error
     }
     setBusy('')
     if (!startRes.ok) { setError(startRes.error); return }
     if (!resumeRes.ok) { setError(resumeRes.error); return }
-    setNotice((startRes.started + resumeRes.resumed) + ' 个词已加入学习计划，完成记忆标记后才会进入下一轮复习。')
+    const joined = startRes.started + resumeRes.resumed
+    setNotice(joined > 0
+      ? joined + ' 个词已加入学习计划，完成记忆标记后才会进入下一轮复习。'
+      : '卡片已导出，所选词都已在学习计划中。')
     if (recordError) setError(recordError)
-    setPicked([])
     setReloadToken(t => t + 1)
   }
 
@@ -1103,39 +1104,29 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
       <section className="card card--pad study-start">
         <div className="study-start__row">
           <span className="study-start__label">学习新词</span>
-          <Button disabled={wordsLoading || newWords.length === 0} onClick={openPick}>
-            {picked.length > 0 ? '重新挑选' : '挑选新词'}
-          </Button>
-          <span className="study-start__picked">
-            {wordsLoading ? '加载词条中...' : '已选 ' + picked.length + ' / 可选 ' + newWords.length}
-          </span>
           <Button
             type="primary"
-            loading={busy === 'print'}
-            disabled={picked.length === 0 || busy !== ''}
-            onClick={() => handleStart(true)}
-          >
-            打印并开始学习
-          </Button>
-          <Button
             loading={busy === 'start'}
-            disabled={picked.length === 0 || busy !== ''}
-            onClick={() => handleStart(false)}
+            disabled={wordsLoading || newWords.length === 0 || busy !== ''}
+            onClick={openPick}
           >
-            仅开始学习（不打印）
+            学习新词
           </Button>
+          <span className="hint">
+            {wordsLoading ? '加载词条中...' : '可选 ' + newWords.length + ' 个，选好点确定即开始学习'}
+          </span>
         </div>
 
         <div className="study-start__row">
-          <span className="study-start__label">只打印</span>
+          <span className="study-start__label">打印</span>
           <Button
             disabled={wordsLoading || words.length === 0 || busy !== ''}
             onClick={openCardPick}
           >
-            挑选单词打印
+            选择单词并打印
           </Button>
           <span className="hint">
-            {wordsLoading ? '加载词条中...' : '列表共 ' + words.length + ' 个词，不改变学习状态'}
+            {wordsLoading ? '加载词条中...' : '列表共 ' + words.length + ' 个词，可只打印或打印并学习'}
           </span>
         </div>
 
@@ -1165,7 +1156,13 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
             <>
               <span className="pick-modal__count">已选 {draft.length} 个</span>
               <Button type="text" onClick={() => setPickOpen(false)}>取消</Button>
-              <Button type="primary" onClick={() => { setPicked(draft); setPickOpen(false) }}>确定</Button>
+              <Button
+                type="primary"
+                disabled={draft.length === 0 || busy !== ''}
+                onClick={() => { setPickOpen(false); void handleStart(false, draft) }}
+              >
+                确定并开始学习
+              </Button>
             </>
           }
         >
@@ -1204,7 +1201,7 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
           open={cardPickOpen}
           width="wide"
           title={'挑选要打印的单词 · ' + listName}
-            description="可选择未开始、学习中或已完成的词，打开打印页后选择打印模式。"
+            description="可选未开始、学习中或已完成的词；「仅打印」不改学习状态，「打印并学习」会把未开始 / 已移出的词加入学习计划。"
           onClose={() => { if (busy !== 'custom') setCardPickOpen(false) }}
           footer={
             <>
@@ -1216,7 +1213,15 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
                 disabled={cardDraft.length === 0 || busy !== ''}
                 onClick={handleCustomPrint}
               >
-                 打印所选词（{cardDraft.length}）
+                仅打印（{cardDraft.length}）
+              </Button>
+              <Button
+                type="primary"
+                loading={busy === 'print'}
+                disabled={cardDraft.length === 0 || busy !== ''}
+                onClick={async () => { await handleStart(true, cardDraft); setCardPickOpen(false) }}
+              >
+                打印并学习（{cardDraft.length}）
               </Button>
             </>
           }
