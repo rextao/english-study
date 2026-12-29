@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { PageHeader } from '../components/PageHeader'
 import { LetterTimeline } from '../components/LetterTimeline'
 import { WordSelectionGroups } from '../components/WordSelectionGroups'
-import { Button, ENGLISH_WORD_INPUT_PROPS, Input, Modal, Popconfirm, Select, Tag } from '../ui'
+import { Button, Checkbox, ENGLISH_WORD_INPUT_PROPS, Input, Modal, Popconfirm, Select, Tag } from '../ui'
 import type { SelectOption } from '../ui'
 import type { StudyListApi } from '../hooks/useStudyList'
 import type { StudyPlanApi, TallyKind } from '../hooks/useStudyPlan'
@@ -287,6 +287,12 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
   const [reviewSearch, setReviewSearch] = useState('')
   /** 复习面板是否按添加到列表的时间倒序排列（默认按字母） */
   const [sortByAdded, setSortByAdded] = useState(false)
+  /** 复习面板是否按分组（学习列表批次）拆分展示，像学习列表页的分组视图 */
+  const [showGroups, setShowGroups] = useState(false)
+  /** 复习面板里折叠了的分组键 */
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
+  /** 复习词跨列表时补拉其他列表的分组显示名（当前选中列表的用 batchNames） */
+  const [extraBatchNames, setExtraBatchNames] = useState<Record<string, string>>({})
 
   /** 各周背词任务（周一 0 点 → 任务），复习面板标记和月历图标共用 */
   const [weekTasks, setWeekTasks] = useState<Map<number, ReciteTask>>(new Map())
@@ -542,9 +548,62 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
     if (!sortByAdded) return matched
     return matched.slice().sort((a, b) => (b.addedAt - a.addedAt) || a.word.localeCompare(b.word, 'en'))
   }, [activeItems, reviewSearch, sortByAdded])
-  /** 本周词条较多时，按当前可见结果生成左侧首字母导航（按添加时间排序时不按字母分组，隐藏导航）。 */
+
+  /** 当前复习词涉及的列表 id，用于补拉分组显示名 */
+  const groupListKey = useMemo(
+    () => Array.from(new Set(activeItems.map(item => item.listId))).sort().join('|'),
+    [activeItems],
+  )
+
+  useEffect(() => {
+    if (!showGroups || !groupListKey) return
+    let alive = true
+    const ids = groupListKey.split('|').filter(Boolean)
+    Promise.all(ids.map(id => fetchBatches(id).catch(() => ({} as Record<string, string>))))
+      .then(maps => {
+        if (!alive) return
+        const merged: Record<string, string> = {}
+        for (const map of maps) Object.assign(merged, map)
+        setExtraBatchNames(merged)
+      })
+    return () => { alive = false }
+  }, [showGroups, groupListKey, fetchBatches])
+
+  const mergedBatchNames = useMemo(
+    () => ({ ...extraBatchNames, ...batchNames }),
+    [extraBatchNames, batchNames],
+  )
+
+  /** 按分组（批次）把可见词拆开：新分组在上，组内保持当前排序 */
+  const reviewGroups = useMemo(() => {
+    const map = new Map<string, StudyPlanItem[]>()
+    for (const item of visibleItems) {
+      const key = item.batchKey || batchKeyOf(item.addedAt)
+      const bucket = map.get(key)
+      if (bucket) bucket.push(item)
+      else map.set(key, [item])
+    }
+    return Array.from(map.entries())
+      .sort((a, b) => Math.max(...b[1].map(item => item.addedAt)) - Math.max(...a[1].map(item => item.addedAt)))
+      .map(([key, items]) => ({
+        key,
+        label: mergedBatchNames[key] || defaultBatchLabel(key) || '默认分组',
+        items,
+      }))
+  }, [visibleItems, mergedBatchNames])
+
+  function toggleReviewGroup(key: string) {
+    setCollapsedGroups(prev => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
+  /** 本周词条较多时，按当前可见结果生成左侧首字母导航（按添加时间排序或分组时不按字母分组，隐藏导航）。 */
   const reviewLetterNav = useMemo(() => {
-    if (sortByAdded || !isWeek || activeItems.length <= 20) return []
+    if (sortByAdded || showGroups || !isWeek || activeItems.length <= 20) return []
     const letters: string[] = []
     for (const item of visibleItems) {
       const match = /^[^a-zA-Z]*([a-zA-Z])/.exec(displayTextOf(item))
@@ -552,7 +611,7 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
       if (!letters.includes(letter)) letters.push(letter)
     }
     return letters
-  }, [sortByAdded, activeItems.length, isWeek, visibleItems])
+  }, [sortByAdded, showGroups, activeItems.length, isWeek, visibleItems])
   const [activeReviewLetter, setActiveReviewLetter] = useState('')
 
   useEffect(() => {
@@ -931,6 +990,92 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
     setReloadToken(t => t + 1)
   }
 
+  /** 渲染复习面板里的单行词条（平铺和分组视图共用） */
+  function renderReviewRow(item: StudyPlanItem) {
+    const action = wordBusy[item.listId + '/' + item.word]
+    const entry = dict.getEntry(item.word)
+    const selected = item.translationIds && entry?.translations
+      ? formatTranslationOptions(selectedTranslationOptions(entry.translations, item.translationIds))
+      : ''
+    const translation = item.translation || selected || entry?.translation || '暂无中文词义'
+    return (
+      <li
+        key={item.listId + '/' + item.word}
+        id={reviewLetterNav.length > 0
+          ? 'review-letter-' + (/^[^a-zA-Z]*([a-zA-Z])/.exec(displayTextOf(item))?.[1]?.toUpperCase() ?? '#')
+          : undefined}
+        className={'review-row' + (item.type === 'sentence' ? ' review-row--sentence' : '')}
+      >
+        <div className="review-row__content">
+          <div className="review-row__word">{displayTextOf(item)}</div>
+          <div className="review-row__phonetic">{item.phonetic || entry?.phonetic || '—'}</div>
+          <div className="review-row__translation">{translation}</div>
+        </div>
+        <span className="review-row__ops">
+          {(['spelling', 'reading', 'meaning'] as const).map(kind => {
+            const undo = (kind + '-undo') as WordAction
+            const counts = item.tallyCounts?.[isWeek ? 'week' : 'day']
+            const count = counts?.[kind] ?? 0
+            const lifetime = item[LIFETIME_COUNT_KEY[kind]] ?? 0
+            return (
+              <span key={kind} className="review-row__tally">
+                <Button
+                  size="small"
+                  title={TALLY_LABEL[kind] + '次数：括号外是本周期，括号内是整个学习周期'}
+                  disabled={action != null}
+                  onClick={() => handleWordAction(item, kind)}
+                >
+                  {TALLY_LABEL[kind]} {count}
+                  <span className="review-row__tally-lifetime">({lifetime})</span>
+                </Button>
+                <Button
+                  size="small"
+                  className="review-row__tally-minus"
+                  title={'减少一次' + TALLY_LABEL[kind] + '（本周期内，最少 0）'}
+                  aria-label={'减少一次' + TALLY_LABEL[kind]}
+                  disabled={action != null || count <= 0}
+                  onClick={() => handleWordAction(item, undo)}
+                >
+                  −
+                </Button>
+              </span>
+            )
+          })}
+          {/* 日期没到的批次只能计数（会拼 / 会读 / 知意），不出现「没记住」和「进入下一轮」 */}
+          {canReview && (
+            <span className="review-row__main">
+              <Button
+                size="small"
+                className="review-row__done"
+                title="下一轮"
+                aria-label="下一轮"
+                loading={action === 'next'}
+                disabled={action != null}
+                onClick={() => handleWordAction(item, 'next')}
+              >
+                 <span>下一轮</span>
+               </Button>
+             </span>
+            )}
+            <Button
+              type="primary"
+              size="small"
+             className="review-row__suspend"
+             title="暂时移出学习计划"
+             aria-label="暂时移出学习计划"
+             loading={action === 'suspend'}
+             disabled={action != null}
+             onClick={() => handleWordAction(item, 'suspend')}
+           >
+             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+               <path d="M20 6 9 17l-5-5" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+             </svg>
+           </Button>
+        </span>
+      </li>
+    )
+  }
+
   return (
     <div className="page page--wide study-page">
       <PageHeader title="英语学习" />
@@ -1270,6 +1415,12 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
               >
                 {sortByAdded ? '恢复字母排序' : '按添加时间倒序'}
               </Button>
+              <Checkbox
+                checked={showGroups}
+                onChange={e => setShowGroups(e.target.checked)}
+              >
+                分组
+              </Checkbox>
             </div>
           )}
 
@@ -1295,90 +1446,37 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
                   ariaLabel="按首字母跳转"
                 />
               )}
-              <ul className="review-rows">
-              {visibleItems.map(item => {
-                const action = wordBusy[item.listId + '/' + item.word]
-                const entry = dict.getEntry(item.word)
-                const selected = item.translationIds && entry?.translations
-                  ? formatTranslationOptions(selectedTranslationOptions(entry.translations, item.translationIds))
-                  : ''
-                const translation = item.translation || selected || entry?.translation || '暂无中文词义'
-                return (
-                  <li
-                    key={item.listId + '/' + item.word}
-                    id={'review-letter-' + (/^[^a-zA-Z]*([a-zA-Z])/.exec(displayTextOf(item))?.[1]?.toUpperCase() ?? '#')}
-                    className={'review-row' + (item.type === 'sentence' ? ' review-row--sentence' : '')}
-                  >
-                    <div className="review-row__content">
-                      <div className="review-row__word">{displayTextOf(item)}</div>
-                      <div className="review-row__phonetic">{item.phonetic || entry?.phonetic || '—'}</div>
-                      <div className="review-row__translation">{translation}</div>
-                    </div>
-                    <span className="review-row__ops">
-                      {(['spelling', 'reading', 'meaning'] as const).map(kind => {
-                        const undo = (kind + '-undo') as WordAction
-                        const counts = item.tallyCounts?.[isWeek ? 'week' : 'day']
-                        const count = counts?.[kind] ?? 0
-                        const lifetime = item[LIFETIME_COUNT_KEY[kind]] ?? 0
-                        return (
-                          <span key={kind} className="review-row__tally">
-                            <Button
-                              size="small"
-                              title={TALLY_LABEL[kind] + '次数：括号外是本周期，括号内是整个学习周期'}
-                              disabled={action != null}
-                              onClick={() => handleWordAction(item, kind)}
-                            >
-                              {TALLY_LABEL[kind]} {count}
-                              <span className="review-row__tally-lifetime">({lifetime})</span>
-                            </Button>
-                            <Button
-                              size="small"
-                              className="review-row__tally-minus"
-                              title={'减少一次' + TALLY_LABEL[kind] + '（本周期内，最少 0）'}
-                              aria-label={'减少一次' + TALLY_LABEL[kind]}
-                              disabled={action != null || count <= 0}
-                              onClick={() => handleWordAction(item, undo)}
-                            >
-                              −
-                            </Button>
-                          </span>
-                        )
-                      })}
-                      {/* 日期没到的批次只能计数（会拼 / 会读 / 知意），不出现「没记住」和「进入下一轮」 */}
-                      {canReview && (
-                        <span className="review-row__main">
-                          <Button
-                            size="small"
-                            className="review-row__done"
-                            title="下一轮"
-                            aria-label="下一轮"
-                            loading={action === 'next'}
-                            disabled={action != null}
-                            onClick={() => handleWordAction(item, 'next')}
-                          >
-                             <span>下一轮</span>
-                           </Button>
-                         </span>
+              {showGroups ? (
+                <div className="review-groups">
+                  {reviewGroups.map(group => {
+                    const collapsed = collapsedGroups.has(group.key)
+                    return (
+                      <div key={group.key} className="review-group">
+                        <button
+                          type="button"
+                          className={'review-group__head' + (collapsed ? ' review-group__head--collapsed' : '')}
+                          aria-expanded={!collapsed}
+                          title={collapsed ? '展开分组' : '折叠分组'}
+                          onClick={() => toggleReviewGroup(group.key)}
+                        >
+                          <span className="review-group__chevron" aria-hidden="true">{collapsed ? '▸' : '▾'}</span>
+                          <span className="review-group__name">{group.label}</span>
+                          <span className="review-group__count">{group.items.length} 个词</span>
+                        </button>
+                        {!collapsed && (
+                          <ul className="review-rows review-rows--grouped">
+                            {group.items.map(item => renderReviewRow(item))}
+                          </ul>
                         )}
-                        <Button
-                          type="primary"
-                          size="small"
-                         className="review-row__suspend"
-                         title="暂时移出学习计划"
-                         aria-label="暂时移出学习计划"
-                         loading={action === 'suspend'}
-                         disabled={action != null}
-                         onClick={() => handleWordAction(item, 'suspend')}
-                       >
-                         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                           <path d="M20 6 9 17l-5-5" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-                         </svg>
-                       </Button>
-                    </span>
-                  </li>
-                )
-              })}
-              </ul>
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : (
+                <ul className="review-rows">
+                  {visibleItems.map(item => renderReviewRow(item))}
+                </ul>
+              )}
             </div>
           )}
         </div>

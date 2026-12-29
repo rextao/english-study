@@ -374,7 +374,57 @@
   margin-top: 10px;
   max-width: 440px;
 }
-.study-day__search .ui-btn { flex-shrink: 0; }
+.study-day__search .ui-btn,
+.study-day__search .ui-checkbox { flex-shrink: 0; white-space: nowrap; }
+
+/* 分组视图：按学习列表的分组（批次）拆开，头部可点击折叠 / 展开 */
+.review-groups { margin-top: 12px; min-width: 0; }
+
+.review-group { margin-bottom: 16px; }
+
+.review-group__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin: 0 0 6px;
+  padding: 7px 12px;
+  background: var(--color-surface-hover);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  color: var(--color-text);
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+  transition: background .15s;
+}
+
+.review-group__head:hover { background: var(--color-border-strong); }
+
+.review-group__head:focus-visible {
+  outline: 2px solid var(--color-primary, #2563eb);
+  outline-offset: 2px;
+}
+
+.review-group__head--collapsed { margin-bottom: 0; }
+
+.review-group__chevron {
+  width: 12px;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.review-group__name { font-size: 13px; font-weight: 600; }
+
+.review-group__count { font-size: 12px; color: var(--color-text-muted); }
+
+.review-rows--grouped {
+  margin-top: 0;
+  margin-left: 20px;
+  padding-left: 10px;
+  border-left: 2px solid var(--color-border);
+}
 
 .study-day__note { margin-top: 10px; }
 
