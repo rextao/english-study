@@ -31,34 +31,6 @@ const MODE_OPTIONS: SelectOption[] = [
   { value: 'week', label: '按周', extra: '一周一批' },
 ]
 
-interface Layout {
-  value: string
-  cols: number
-  rows: number
-}
-
-const LAYOUTS: Layout[] = [
-  { value: '2x3', cols: 2, rows: 3 },
-  { value: '3x4', cols: 3, rows: 4 },
-  { value: '4x5', cols: 4, rows: 5 },
-]
-
-const LAYOUT_OPTIONS: SelectOption[] = LAYOUTS.map(item => ({
-  value: item.value,
-  label: item.cols + ' 列 × ' + item.rows + ' 行',
-  extra: '每页 ' + item.cols * item.rows + ' 张',
-}))
-
-const SENTENCE_PROMPT_OPTIONS: SelectOption[] = [
-  { value: 'sentence', label: '英文句子', extra: 'A 页显示英文' },
-  { value: 'translate', label: '中译英句子', extra: 'A 页显示中文' },
-]
-
-const AB_COLUMN_OPTIONS: SelectOption[] = [
-  { value: '1', label: '1 列', extra: '每页 15 个词' },
-  { value: '2', label: '2 列', extra: '每页 30 个词' },
-]
-
 function startOfDay(ts: number): number {
   const d = new Date(ts)
   d.setHours(0, 0, 0, 0)
@@ -240,9 +212,6 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
   const [words, setWords]               = useState<StudyWordItem[]>([])
   const [wordsLoading, setWordsLoading] = useState(false)
   const [picked, setPicked]             = useState<string[]>([])
-  const [layout, setLayout]             = useState(LAYOUTS[0].value)
-  const [sentencePrompt, setSentencePrompt] = useState<'sentence' | 'translate'>('sentence')
-  const [abCols, setAbCols]             = useState<1 | 2>(2)
   const [busy, setBusy]                 = useState<BusyKind>('')
   const [progress, setProgress]         = useState<{ done: number; total: number } | null>(null)
   /** 右下角操作结果浮层：每次操作都弹一次（文案相同也靠自增 id 重新播放动画），成功 2.6s / 失败 5s 后自动消失 */
@@ -388,8 +357,6 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
     [filteredPrintableWords, batchNames, planData.today],
   )
 
-  const layoutInfo    = LAYOUTS.find(l => l.value === layout) ?? LAYOUTS[0]
-  const perPage       = layoutInfo.cols * layoutInfo.rows
   const listName      = lists.find(l => l.id === listId)?.name ?? '学习列表'
   const listOptions: SelectOption[] = lists.map(l => ({
     value: l.id,
@@ -740,10 +707,8 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
         setProgress({ done, total })
         win.progress(done, total)
       })
-      renderPrintLandingInto(win, cards, {
-        cols: abCols,
-        title,
-      }, sentencePrompt, 'weekly')
+      // 句子题面 / A·B 列数在打印页里调，这里只给默认值
+      renderPrintLandingInto(win, cards, { title }, 'sentence', 'weekly')
       return true
     } catch {
       win.fail('打印稿生成失败，请确认云端服务可用')
@@ -1107,7 +1072,21 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
 
   return (
     <div className="page page--wide study-page">
-      <PageHeader title="英语学习" />
+      <PageHeader
+        title="英语学习"
+        actions={
+          <div className="study-header__list">
+            <label className="field-label" htmlFor="study-list">学习列表</label>
+            <Select
+              id="study-list"
+              aria-label="学习列表"
+              value={listId}
+              options={listOptions}
+              onChange={setListId}
+            />
+          </div>
+        }
+      />
 
       {toast && (
         <div
@@ -1122,58 +1101,13 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
       )}
 
       <section className="card card--pad study-start">
-        <div className="study-start__head">
-           <h2 className="study-start__title">学习与打印</h2>
-          <div className="study-start__fields">
-            <div className="study-start__field">
-              <label className="field-label" htmlFor="study-list">学习列表</label>
-              <Select
-                id="study-list"
-                aria-label="学习列表"
-                value={listId}
-                options={listOptions}
-                onChange={setListId}
-              />
-            </div>
-            <div className="study-start__field">
-              <label className="field-label" htmlFor="study-layout">卡片版式</label>
-              <Select
-                id="study-layout"
-                aria-label="卡片版式"
-                value={layout}
-                options={LAYOUT_OPTIONS}
-                onChange={setLayout}
-              />
-            </div>
-            <div className="study-start__field">
-                <label className="field-label" htmlFor="study-sentence-prompt">句子题面</label>
-                <Select
-                  id="study-sentence-prompt"
-                  aria-label="句子题面"
-                  value={sentencePrompt}
-                  options={SENTENCE_PROMPT_OPTIONS}
-                  onChange={value => setSentencePrompt(value === 'translate' ? 'translate' : 'sentence')}
-                />
-            </div>
-            <div className="study-start__field">
-              <label className="field-label" htmlFor="study-ab-cols">AB 页列数</label>
-              <Select
-                id="study-ab-cols"
-                aria-label="AB 页列数"
-                value={String(abCols)}
-                options={AB_COLUMN_OPTIONS}
-                onChange={value => setAbCols(value === '1' ? 1 : 2)}
-              />
-            </div>
-          </div>
-        </div>
-
-        <div className="study-start__toolbar">
+        <div className="study-start__row">
+          <span className="study-start__label">学习新词</span>
           <Button disabled={wordsLoading || newWords.length === 0} onClick={openPick}>
-            {picked.length > 0 ? '重新挑选新词' : '挑选新词'}
+            {picked.length > 0 ? '重新挑选' : '挑选新词'}
           </Button>
           <span className="study-start__picked">
-            {wordsLoading ? '加载词条中...' : '已选 ' + picked.length + ' 个 · 可选 ' + newWords.length + ' 个'}
+            {wordsLoading ? '加载词条中...' : '已选 ' + picked.length + ' / 可选 ' + newWords.length}
           </span>
           <Button
             type="primary"
@@ -1181,11 +1115,19 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
             disabled={picked.length === 0 || busy !== ''}
             onClick={() => handleStart(true)}
           >
-            打开打印页并开始学习
+            打印并开始学习
+          </Button>
+          <Button
+            loading={busy === 'start'}
+            disabled={picked.length === 0 || busy !== ''}
+            onClick={() => handleStart(false)}
+          >
+            仅开始学习（不打印）
           </Button>
         </div>
 
-        <div className="study-start__secondary">
+        <div className="study-start__row">
+          <span className="study-start__label">只打印</span>
           <Button
             disabled={wordsLoading || words.length === 0 || busy !== ''}
             onClick={openCardPick}
@@ -1193,7 +1135,7 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
             挑选单词打印
           </Button>
           <span className="hint">
-            {wordsLoading ? '加载词条中...' : listName + ' · 共 ' + words.length + ' 个词'}
+            {wordsLoading ? '加载词条中...' : '列表共 ' + words.length + ' 个词，不改变学习状态'}
           </span>
         </div>
 
@@ -1217,7 +1159,7 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
           open={pickOpen}
           width="wide"
           title={'挑选要开始学的词 · ' + listName}
-          description={'共 ' + newWords.length + ' 个还没开始学的词，当前版式每页 ' + perPage + ' 张卡片'}
+          description={'共 ' + newWords.length + ' 个还没开始学的词'}
           onClose={() => setPickOpen(false)}
           footer={
             <>

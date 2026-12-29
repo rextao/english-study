@@ -1116,8 +1116,17 @@ export function buildABPrintHtml(cards: FlashCard[], options: ABPrintOptions = {
   const pageHtml: string[] = []
 
   const printId = options.printId ?? ''
+  // 句子题面 / 列数在打印页里调：改完回调主窗口按新设置重渲整页
+  const abApply = "var g=function(i){return document.getElementById(i)};window.opener&&window.opener.__updateABPrint&&window.opener.__updateABPrint(Number(document.documentElement.dataset.printId),g('ab-sentence-prompt').value,Number(g('ab-cols').value),{aFontSize:Number(g('ab-a-font').value),bFontSize:Number(g('ab-b-font').value)})"
+  const abOptionControls =
+    '<label>句子题面 <select id="ab-sentence-prompt" onchange="' + abApply + '">' +
+    '<option value="sentence"' + (sentencePrompt === 'sentence' ? ' selected' : '') + '>英文句子</option>' +
+    '<option value="translate"' + (sentencePrompt === 'translate' ? ' selected' : '') + '>中译英句子</option></select></label>' +
+    '<label>列数 <select id="ab-cols" onchange="' + abApply + '">' +
+    '<option value="1"' + (cols === 1 ? ' selected' : '') + '>1 列</option>' +
+    '<option value="2"' + (cols === 2 ? ' selected' : '') + '>2 列</option></select></label>'
   const dynamicHtml = '<!DOCTYPE html><html lang="zh-CN" data-print-id="' + escHtml(printId) + '"><head><meta charset="UTF-8"><title>' + escHtml(title) + '</title><style>' + AB_PRINT_CSS + '</style></head><body>' +
-    '<div id="ab-controls"><button type="button" onclick="window.print()">打印</button><button type="button" onclick="window.opener && window.opener.__switchPrintMode && window.opener.__switchPrintMode(Number(document.documentElement.dataset.printId), \'card\')">卡片模式</button><button type="button" onclick="window.opener && window.opener.__switchPrintMode && window.opener.__switchPrintMode(Number(document.documentElement.dataset.printId), \'weekly\')">周计划 A/B</button><label>A页字号 <input id="ab-a-font" type="number" min="18" max="90" value="' + aFontSize + '"></label><label>B页字号 <input id="ab-b-font" type="number" min="14" max="60" value="' + bFontSize + '"></label></div><main id="ab-pages"></main><div id="ab-source" aria-hidden="true"><div id="ab-question-source" class="ab-page__body" style="--ab-cols:' + cols + '">' + questionSource + '</div><div id="ab-answer-source" class="ab-page__body" style="--ab-cols:' + cols + '">' + answerSource + '</div></div><script>' + abDynamicPaginationScript(cols) + '</script></body></html>'
+    '<div id="ab-controls"><button type="button" onclick="window.print()">打印</button><button type="button" onclick="window.opener && window.opener.__switchPrintMode && window.opener.__switchPrintMode(Number(document.documentElement.dataset.printId), \'card\')">卡片模式</button><button type="button" onclick="window.opener && window.opener.__switchPrintMode && window.opener.__switchPrintMode(Number(document.documentElement.dataset.printId), \'weekly\')">周计划 A/B</button><label>A页字号 <input id="ab-a-font" type="number" min="18" max="90" value="' + aFontSize + '"></label><label>B页字号 <input id="ab-b-font" type="number" min="14" max="60" value="' + bFontSize + '"></label>' + abOptionControls + '</div><main id="ab-pages"></main><div id="ab-source" aria-hidden="true"><div id="ab-question-source" class="ab-page__body" style="--ab-cols:' + cols + '">' + questionSource + '</div><div id="ab-answer-source" class="ab-page__body" style="--ab-cols:' + cols + '">' + answerSource + '</div></div><script>' + abDynamicPaginationScript(cols) + '</script></body></html>'
   return dynamicHtml
 
   return '<!DOCTYPE html><html lang="zh-CN" data-print-id="' + escHtml(printId) + '"><head><meta charset="UTF-8"><title>' + escHtml(title) + '</title><style>' + AB_PRINT_CSS + '</style></head><body>' +
@@ -1412,6 +1421,7 @@ export interface PrintControls {
 
 /** 主窗口处理「把这个词从本次打印里删掉」的回调，true = 已重新渲染 */
 export type RemoveCardHandler = (printId: number, word: string, controls: PrintControls) => boolean
+type ABPrintHandler = (printId: number, sentencePrompt: string, cols: number, fonts?: { aFontSize?: number; bFontSize?: number }) => boolean
 type PrintModeHandler = (printId: number, mode: 'card' | 'ab' | 'weekly') => boolean
 type WeeklyPrintHandler = (printId: number, frequency: number, wordsPerDay: number, selectedSpelling: string[]) => boolean
 type RandomPrintGroupHandler = (
@@ -1509,7 +1519,25 @@ function installRemoveCardHandler(): void {
     __removePrintCard?: RemoveCardHandler
     __switchPrintMode?: PrintModeHandler
     __updateWeeklyPrint?: WeeklyPrintHandler
+    __updateABPrint?: ABPrintHandler
     __randomPrintGroup?: RandomPrintGroupHandler
+  }
+  opener.__updateABPrint = (printId, sentencePrompt, cols, fonts): boolean => {
+    const session = printSessions.get(printId)
+    if (!session || session.win.closed) return false
+    session.sentencePrompt = sentencePrompt === 'translate' ? 'translate' : 'sentence'
+    session.options = { ...session.options, cols: cols === 1 ? 1 : 2 }
+    const top = session.win.scrollY()
+    session.win.render(buildABPrintHtml(session.cards, {
+      title: session.options.title,
+      sentencePrompt: session.sentencePrompt,
+      cols: session.options.cols === 1 ? 1 : 2,
+      printId,
+      aFontSize: fonts?.aFontSize,
+      bFontSize: fonts?.bFontSize,
+    }))
+    session.win.scrollTo(top)
+    return true
   }
   opener.__removePrintCard = (printId: number, word: string, controls: PrintControls): boolean => {
     const session = printSessions.get(printId)

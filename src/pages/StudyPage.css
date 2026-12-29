@@ -59,38 +59,31 @@
   .study-toast { animation: none; }
 }
 
-/* 标题固定在卡片左上角，学习列表与卡片版式两个下拉在右 */
-.study-start__head {
+/* 学习列表放在页标题右侧 */
+.study-header__list {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
+  align-items: center;
+  gap: 8px;
+  min-width: 260px;
 }
+.study-header__list .field-label { margin: 0; white-space: nowrap; }
 
-.study-start__title { font-size: 16px; font-weight: 600; }
-
-.study-start__fields {
-  display: flex;
-  align-items: flex-end;
-  gap: 10px;
-}
-
-.study-start__field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 170px;
-}
-
-.study-start__toolbar {
+/* 卡片内每一行一件事：左边小标题，右边按钮 */
+.study-start__row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 14px 0 0;
+}
+.study-start__row + .study-start__row {
+  margin-top: 12px;
   padding-top: 12px;
   border-top: 1px solid var(--color-border);
+}
+.study-start__label {
+  width: 64px;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .study-start__picked {
@@ -102,15 +95,6 @@
 
 .study-start__progress { margin-top: 10px; }
 .study-start__foot { margin-top: 10px; }
-
-/* 自由打印与打印记录共用上面的学习列表和卡片版式配置。 */
-.study-start__secondary {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 10px;
-}
 
 /* 弹窗里的待选词：多列勾选网格，行距压紧好扫视 */
 .pick-modal__quick {
