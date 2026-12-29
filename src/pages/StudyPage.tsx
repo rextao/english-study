@@ -271,7 +271,7 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
   const [draft, setDraft]               = useState<string[]>([])
   const [newWordSearch, setNewWordSearch] = useState('')
   /** 挑词弹窗里是否同时显示「已暂时移出计划」的词（保留进度，选中后恢复） */
-  const [showSuspended, setShowSuspended] = useState(false)
+  const [showSuspended, setShowSuspended] = useState(true)
   /** 自由打印弹窗：可选择列表里的任意词，只打印、不改变学习进度。 */
   const [cardPickOpen, setCardPickOpen] = useState(false)
   const [cardDraft, setCardDraft]       = useState<string[]>([])

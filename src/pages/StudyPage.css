@@ -146,6 +146,15 @@
   color: var(--color-text-muted);
 }
 
+/* 挑词弹窗搜索行：输入框占满，勾选框在右侧 */
+.pick-modal__search {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.pick-modal__search > :first-child { flex: 1; min-width: 0; }
+.pick-modal__search .ui-checkbox { white-space: nowrap; flex-shrink: 0; }
+
 .pick-modal__count {
   margin-right: auto;
   font-size: 13px;
