@@ -77,7 +77,7 @@
 .study-action {
   display: grid;
   grid-template-columns: auto 1fr;
-  grid-template-areas: "icon body" "btn btn";
+  grid-template-areas: "icon btn";
   align-items: center;
   gap: 12px 14px;
   padding: 16px;

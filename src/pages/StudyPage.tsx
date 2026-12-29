@@ -1105,12 +1105,6 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
         <div className="study-start__grid">
           <div className="study-action">
             <div className="study-action__icon" aria-hidden="true">📖</div>
-            <div className="study-action__body">
-              <h3 className="study-action__title">学习新词</h3>
-              <p className="study-action__desc">
-                {wordsLoading ? '加载词条中...' : '可选 ' + newWords.length + ' 个新词，选好确定后直接开始学习'}
-              </p>
-            </div>
             <Button
               type="primary"
               loading={busy === 'start'}
@@ -1123,12 +1117,6 @@ export function StudyPage({ libraries, study, plan, getPrintLabelById, onOpenRec
 
           <div className="study-action">
             <div className="study-action__icon" aria-hidden="true">🖨️</div>
-            <div className="study-action__body">
-              <h3 className="study-action__title">选词打印</h3>
-              <p className="study-action__desc">
-                {wordsLoading ? '加载词条中...' : '列表共 ' + words.length + ' 个词，可只打印，或打印并开始学习'}
-              </p>
-            </div>
             <Button
               disabled={wordsLoading || words.length === 0 || busy !== ''}
               onClick={openCardPick}
