@@ -63,6 +63,9 @@
   pointer-events: none;
 }
 
+/* 怪兽模式打开时隐藏顶部进度条，把位置让给左上角的小怪兽 */
+.recite__track--hidden { display: none; }
+
 /* 未学：浅玫瑰胶囊，和已学（暖桃）/ 当前（白底光环）拉开三层层次 */
 .recite__node {
   display: grid;

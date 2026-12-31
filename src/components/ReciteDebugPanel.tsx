@@ -7,7 +7,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
-import { Button, Input, Modal, Popconfirm, Tag } from '../ui'
+import { Button, Checkbox, Input, Modal, Popconfirm, Tag } from '../ui'
 import type { RecitePreloadState } from '../hooks/useRecitePreload'
 import {
   clearReciteCache,
@@ -39,6 +39,9 @@ interface ReciteDebugPanelProps {
   /** 本周日期范围（时间戳，用来显示「本周 11.9—11.15」） */
   weekStart: number | null
   weekEnd: number | null
+  /** 怪兽模式：打开后隐藏顶部进度条，左上角显示小怪兽 */
+  monsterMode: boolean
+  onMonsterToggle: (next: boolean) => void
 }
 
 function formatWeekLabel(weekStart: number, weekEnd: number): string {
@@ -66,6 +69,8 @@ export function ReciteDebugPanel({
   onReloadCache,
   weekStart,
   weekEnd,
+  monsterMode,
+  onMonsterToggle,
 }: ReciteDebugPanelProps) {
   const [code, setCode] = useState('')
   const [codeError, setCodeError] = useState('')
@@ -149,6 +154,16 @@ export function ReciteDebugPanel({
         </div>
       ) : (
         <>
+          <section className="recite-debug__section">
+            <h3 className="recite-debug__heading">怪兽模式</h3>
+            <Checkbox
+              checked={monsterMode}
+              onChange={event => onMonsterToggle(event.target.checked)}
+            >
+              打开怪兽模式（隐藏顶部进度条，左上角显示小怪兽）
+            </Checkbox>
+          </section>
+
           <section className="recite-debug__section">
             <h3 className="recite-debug__heading">录音状态</h3>
             <dl className="recite-debug__rows">

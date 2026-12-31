@@ -5,6 +5,7 @@ import { readRecordPref, useReciteRecording, writeRecordPref } from '../hooks/us
 import { useRecitePreload } from '../hooks/useRecitePreload'
 import type { ReciteCard, ReciteSessionPayload, ReciteTask } from '../hooks/useRecite'
 import { ReciteDebugPanel } from '../components/ReciteDebugPanel'
+import { ReciteMonster } from '../components/ReciteMonster'
 import { SENTENCE_SPEAKING_RATE, speak, speechErrorMessage, stopSpeech } from '../utils/speech'
 import { flushQueuedRecordings } from '../utils/reciteRecordingUpload'
 import './RecitePage.css'
@@ -22,6 +23,23 @@ interface RecitePageProps {
   onStart: () => void
   /** 完成页「继续学习」：直接开本周的下一次任务 */
   onContinue: () => void
+}
+
+/** 怪兽模式偏好：默认打开，和录音开关一样存 localStorage，刷新后保留 */
+const MONSTER_MODE_KEY = 'es-recite-monster'
+function readMonsterPref(): boolean {
+  try {
+    return localStorage.getItem(MONSTER_MODE_KEY) !== '0'
+  } catch {
+    return true
+  }
+}
+function writeMonsterPref(next: boolean) {
+  try {
+    localStorage.setItem(MONSTER_MODE_KEY, next ? '1' : '0')
+  } catch {
+    // 无痕 / 隐私模式存不进：本次打开内照常生效
+  }
 }
 
 type MeaningResult = 'known' | 'unknown'
@@ -321,6 +339,9 @@ export function RecitePage({
   const preload = useRecitePreload(homeTask, !started)
   // 右下角齿轮：输入口令 123 后打开调试面板（录音状态 + 本地缓存情况）
   const [debugOpen, setDebugOpen] = useState(false)
+  // 怪兽模式：打开后隐藏顶部进度条，左上角显示小怪兽；点弹窗「下一个」后攻击它一下
+  const [monsterMode, setMonsterMode] = useState(readMonsterPref)
+  const [attackSeq, setAttackSeq] = useState(0)
   const week = homeTask ?? payload?.task ?? null
   // 完成页「继续学习」：本周计划里还有没建过会话、并且已经选好单词的次数才能接着学；
   // 学完但家长还没保存的那一次已经有会话了，不占「还能学」的名额
@@ -336,6 +357,18 @@ export function RecitePage({
   const applyRecordPref = (next: boolean) => {
     setRecordEnabled(next)
     writeRecordPref(next)
+  }
+
+  /** 怪兽模式偏好：调试面板里的开关走这里 */
+  const applyMonsterPref = (next: boolean) => {
+    setMonsterMode(next)
+    writeMonsterPref(next)
+  }
+
+  /** 触发一次对左上角小怪兽的攻击（只在怪兽模式打开时有用） */
+  function attackMonster() {
+    if (!monsterMode) return
+    setAttackSeq(value => value + 1)
   }
 
   useEffect(() => stopSpeech, [])
@@ -512,9 +545,10 @@ export function RecitePage({
     setAskStep('reveal')
   }
 
-  /** 亮出中文后点「下一个」：关掉确认卡片，照常播离场动画进下一张 */
+  /** 亮出中文后点「下一个」：关掉确认卡片，攻击小怪兽，再照常播离场动画进下一张 */
   function nextFromAsk() {
     setAskStep(null)
+    attackMonster()
     leaveToNext()
   }
 
@@ -632,6 +666,8 @@ export function RecitePage({
       onReloadCache={preload.reload}
       weekStart={week?.weekStart ?? null}
       weekEnd={week?.weekEnd ?? null}
+      monsterMode={monsterMode}
+      onMonsterToggle={applyMonsterPref}
     />
   )
 
@@ -645,7 +681,8 @@ export function RecitePage({
             <b>正在准备今天的学习…</b>
           </div>
                     {debugButton}
-          {debugPanel}
+          {monsterMode && <ReciteMonster attackSeq={attackSeq} />}
+      {debugPanel}
         </div>
       )
     }
@@ -658,7 +695,8 @@ export function RecitePage({
             <button type="button" className="recite__state-btn" onClick={onReload}>重试读取</button>
           </div>
                     {debugButton}
-          {debugPanel}
+          {monsterMode && <ReciteMonster attackSeq={attackSeq} />}
+      {debugPanel}
         </div>
       )
     }
@@ -671,7 +709,8 @@ export function RecitePage({
             <p>请先在英语学习页准备本周任务。</p>
           </div>
                     {debugButton}
-          {debugPanel}
+          {monsterMode && <ReciteMonster attackSeq={attackSeq} />}
+      {debugPanel}
         </div>
       )
     }
@@ -706,7 +745,8 @@ export function RecitePage({
           ))}
         </div>
                 {debugButton}
-        {debugPanel}
+        {monsterMode && <ReciteMonster attackSeq={attackSeq} />}
+      {debugPanel}
       </div>
     )
   }
@@ -719,7 +759,8 @@ export function RecitePage({
           <b>正在准备今天的学习…</b>
         </div>
                 {debugButton}
-        {debugPanel}
+        {monsterMode && <ReciteMonster attackSeq={attackSeq} />}
+      {debugPanel}
       </div>
     )
   }
@@ -733,7 +774,8 @@ export function RecitePage({
           <button type="button" className="recite__state-btn" onClick={onReload}>重试读取</button>
         </div>
                 {debugButton}
-        {debugPanel}
+        {monsterMode && <ReciteMonster attackSeq={attackSeq} />}
+      {debugPanel}
       </div>
     )
   }
@@ -747,7 +789,8 @@ export function RecitePage({
           <p>请先在英语学习页准备本周任务。</p>
         </div>
                 {debugButton}
-        {debugPanel}
+        {monsterMode && <ReciteMonster attackSeq={attackSeq} />}
+      {debugPanel}
       </div>
     )
   }
@@ -779,7 +822,8 @@ export function RecitePage({
           </div>
         ))}
         {debugButton}
-        {debugPanel}
+        {monsterMode && <ReciteMonster attackSeq={attackSeq} />}
+      {debugPanel}
       </div>
     )
   }
@@ -811,7 +855,11 @@ export function RecitePage({
 
   return (
     <div className="recite">
-      <div className="recite__track" role="list" aria-label={'共 ' + total + ' 张卡片的学习进度'}>
+      <div
+        className={'recite__track' + (monsterMode ? ' recite__track--hidden' : '')}
+        role="list"
+        aria-label={'共 ' + total + ' 张卡片的学习进度'}
+      >
         {cards.map((item, i) => {
           const position = i + 1
           // 进度轨道上只有最后一张是礼物节点，其余都是序号
@@ -1075,6 +1123,7 @@ export function RecitePage({
           </div>
         </div>
       )}
+      {monsterMode && <ReciteMonster attackSeq={attackSeq} />}
       {debugPanel}
     </div>
   )

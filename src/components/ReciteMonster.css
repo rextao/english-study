@@ -1,0 +1,68 @@
+/* 背词页左上角的小怪兽：绝对定位、不占排版；受击抖动 / 闪红沿用 games/monster 的节奏 */
+
+.recite-monster {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 10px);
+  left: clamp(12px, 2vw, 20px);
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.recite-monster.is-hit {
+  animation: recite-monster-hit .42s ease-out;
+}
+
+@keyframes recite-monster-hit {
+  0% { transform: translateX(0) scale(1); }
+  35% { transform: translateX(-5px) scale(1.08) rotate(-3deg); }
+  70% { transform: translateX(5px) scale(.97) rotate(3deg); }
+  100% { transform: translateX(0) scale(1); }
+}
+
+.recite-monster__face {
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 6px 6px rgba(120, 80, 160, .28));
+}
+
+/* 受击先闪白再变红，和身体抖动错开一点节奏 */
+.recite-monster__face.is-flash {
+  animation: recite-monster-flash .42s ease-out;
+}
+
+@keyframes recite-monster-flash {
+  0% {
+    filter: drop-shadow(0 6px 6px rgba(120, 80, 160, .28)) brightness(3.2) sepia(0) hue-rotate(0deg) saturate(1);
+  }
+  35% {
+    filter: drop-shadow(0 6px 6px rgba(120, 80, 160, .28)) brightness(1.1) sepia(1) hue-rotate(-38deg) saturate(4.5);
+  }
+  100% {
+    filter: drop-shadow(0 6px 6px rgba(120, 80, 160, .28)) brightness(1) sepia(0) hue-rotate(0deg) saturate(1);
+  }
+}
+
+/* 命中爆点图：压在小怪兽身上，播完淡出 */
+.recite-monster__fx {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 84px;
+  height: auto;
+  transform: translate(-50%, -50%);
+  animation: recite-monster-fx .62s ease-out forwards;
+}
+
+@keyframes recite-monster-fx {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(.4) rotate(-14deg); }
+  25% { opacity: 1; transform: translate(-50%, -50%) scale(1.08) rotate(3deg); }
+  60% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(-2deg); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.12) rotate(2deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .recite-monster.is-hit,
+  .recite-monster__face.is-flash,
+  .recite-monster__fx { animation: none; }
+}
