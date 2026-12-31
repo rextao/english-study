@@ -8,6 +8,7 @@ import { MagicMissileFx } from './magicMissile'
 import type { MissileImpact, MissileLaunch } from './magicMissile'
 import { IceLanceFx } from './iceLance'
 import { LightningCallFx } from './lightningCall'
+import { NukeFx } from './nuke'
 
 /** 所有像素攻击特效的统一接口（魔法飞弹 / 冰枪都实现它） */
 export interface PixelAttackFx {
@@ -34,6 +35,7 @@ export const MAGIC_EFFECTS: MagicEffectDef[] = [
   { id: 'missile', label: '魔法飞弹', create: () => new MagicMissileFx() },
   { id: 'ice-lance', label: '冰枪', create: () => new IceLanceFx() },
   { id: 'lightning-call', label: '闪电召唤', create: () => new LightningCallFx() },
+  { id: 'nuke', label: '核爆', create: () => new NukeFx() },
 ]
 
 /** 随机抽一个魔法特效；传了上一次的 id 时会避开它，连续两次不重样（只有一种时除外） */
