@@ -302,6 +302,10 @@
 
 .recite-tasks__toast-mark { color: #86efac; font-weight: 700; }
 
+/* 失败提示：红底，和成功提示区分开 */
+.recite-tasks__toast--err { background: #dc2626; }
+.recite-tasks__toast-mark--err { color: #fecaca; }
+
 @keyframes recite-tasks-toast-in {
   from { opacity: 0; transform: translate(-50%, 8px); }
 }

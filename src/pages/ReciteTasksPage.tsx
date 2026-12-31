@@ -488,15 +488,15 @@ export function ReciteTasksPage({ study, today, onBack, onOpenReciteParent }: Re
   /** 正在复制的那一次（「周 + 第几次」），同时只允许一个复制请求 */
   const [copyingKey, setCopyingKey] = useState('')
   const [copyError, setCopyError] = useState('')
-  /** 操作结果 toast：复制 / 删除成功后浮在页底，2.6 秒自动消失（文案相同也靠自增 id 重新出现） */
-  const [toast, setToast] = useState<{ text: string; id: number } | null>(null)
+  /** 操作结果 toast：复制 / 删除 / 保存成功后浮在页底，2.6 秒自动消失（文案相同也靠自增 id 重新出现） */
+  const [toast, setToast] = useState<{ text: string; id: number; kind: 'ok' | 'err' } | null>(null)
   const toastSeq = useRef(0)
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  function showToast(text: string) {
+  function showToast(text: string, kind: 'ok' | 'err' = 'ok') {
     if (!text) return
     const id = ++toastSeq.current
-    setToast({ text, id })
+    setToast({ text, id, kind })
     if (toastTimer.current) clearTimeout(toastTimer.current)
     toastTimer.current = setTimeout(() => {
       setToast(current => (current && current.id === id ? null : current))
@@ -842,8 +842,11 @@ export function ReciteTasksPage({ study, today, onBack, onOpenReciteParent }: Re
       }
       setSaveSessionId(null)
       setReload(value => value + 1)
+      showToast('已保存第 ' + session.sessionIndex + ' 次学习记录。')
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : '保存失败，请重试')
+      const message = error instanceof Error ? error.message : '保存失败，请重试'
+      setSaveError(message)
+      showToast('保存失败：' + message, 'err')
     } finally {
       setSaving(false)
     }
@@ -1175,8 +1178,16 @@ export function ReciteTasksPage({ study, today, onBack, onOpenReciteParent }: Re
       </Modal>
 
       {toast && (
-        <div key={toast.id} className="recite-tasks__toast" role="status" aria-live="polite">
-          <span className="recite-tasks__toast-mark" aria-hidden="true">✓</span>
+        <div
+          key={toast.id}
+          className={'recite-tasks__toast' + (toast.kind === 'err' ? ' recite-tasks__toast--err' : '')}
+          role={toast.kind === 'err' ? 'alert' : 'status'}
+          aria-live={toast.kind === 'err' ? 'assertive' : 'polite'}
+        >
+          <span
+            className={'recite-tasks__toast-mark' + (toast.kind === 'err' ? ' recite-tasks__toast-mark--err' : '')}
+            aria-hidden="true"
+          >{toast.kind === 'err' ? '✕' : '✓'}</span>
           <span>{toast.text}</span>
         </div>
       )}
