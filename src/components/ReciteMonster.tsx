@@ -1,6 +1,7 @@
 /**
- * ReciteMonster — 背词页左上角的小怪兽（调试面板的「怪兽模式」）。
- * 样式与 games/monster 常规模式的怪兽一致：同一份精灵图、同一套四帧状态裁剪；
+ * ReciteMonster — 背词页左上角的怪兽区域（调试面板的「怪兽模式」）。
+ * 左上角划出一块固定的「战斗区域」：小怪兽在区域正中，魔法 / 闪电 / 伤害数字都在区域内播放并被区域裁切，
+ * 不会被浏览器边缘或页面内容遮住。样式与 games/monster 常规模式的怪兽一致：同一份精灵图、同一套四帧状态裁剪；
  * 点「会」从 MAGIC_EFFECTS 里随机抽一种魔法特效（魔法飞弹 / 冰枪…，见 magicEffects.ts），
  * 点「不会」用闪电劈击；命中后小怪兽换成受击帧并抖动 / 闪红，同时飘出伤害数字。
  */
@@ -20,6 +21,10 @@ const HIT_MS = 480
 const FX_MS = 620
 /** 每次攻击造成的伤害（与常规模式一次配对相同） */
 const HIT_DAMAGE = 100
+/** 怪兽区域比较小，像素特效每个像素占 2 个 CSS 像素，画面更舒展 */
+const ARENA_SCALE = 2
+/** 命中点在区域里的纵向位置：和小怪兽身体中心对齐 */
+const TARGET_RATIO = 0.5
 export interface AttackOrigin {
   x: number
   y: number
@@ -31,20 +36,20 @@ export type AttackKind = 'magic' | 'bolt'
 interface ReciteMonsterProps {
   /** 每次 +1 触发一次攻击；0 表示还没攻击过 */
   attackSeq: number
-  /** 飞弹 / 闪电出发的位置（视口坐标）；不传就从画面正中间打出 */
+  /** 兼容旧调用方的出发点参数；现在特效统一从怪兽区域里出发，不再使用 */
   attackOrigin?: AttackOrigin | null
   /** 攻击特效类型，默认是随机魔法 */
   attackKind?: AttackKind
 }
 
-export function ReciteMonster({ attackSeq, attackOrigin, attackKind = 'magic' }: ReciteMonsterProps) {
+export function ReciteMonster({ attackSeq, attackKind = 'magic' }: ReciteMonsterProps) {
   // 每次进页面按轮换顺序换下一只，7 只轮完从头再开始（和 games/monster 共用同一套图库与轮换）
   const [sheet] = useState(nextMonsterSheet)
   const [hit, setHit] = useState(false)
   const [fx, setFx] = useState(false)
-  // 闪电劈击的折线路径（视口坐标）；null 表示没有闪电
+  // 闪电劈击的折线路径（区域坐标）；null 表示没有闪电
   const [bolt, setBolt] = useState<{ key: number; d: string } | null>(null)
-  const monsterRef = useRef<HTMLDivElement | null>(null)
+  const arenaRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const dmgLayerRef = useRef<HTMLDivElement | null>(null)
   // 当前正在用的像素攻击特效（魔法飞弹 / 冰枪…）：按抽到的特效现建，共用同一块画布
@@ -57,16 +62,22 @@ export function ReciteMonster({ attackSeq, attackOrigin, attackKind = 'magic' }:
   const fxTimer = useRef(0)
   const boltTimer = useRef(0)
 
-  // 特效画布铺满视口：窗口变化时按新尺寸重建当前特效的缓冲
-  useEffect(() => {
-    const resize = () => fxRef.current?.resize(window.innerWidth, window.innerHeight)
-    window.addEventListener('resize', resize)
-    return () => {
-      window.removeEventListener('resize', resize)
-      window.cancelAnimationFrame(rafRef.current)
-      fxRef.current?.reset()
-    }
+  useEffect(() => () => {
+    window.cancelAnimationFrame(rafRef.current)
+    fxRef.current?.reset()
   }, [])
+
+  /** 怪兽区域的尺寸与目标点（区域左上角为原点） */
+  function arenaTarget() {
+    const rect = arenaRef.current?.getBoundingClientRect()
+    if (!rect || !rect.width || !rect.height) return null
+    return {
+      w: rect.width,
+      h: rect.height,
+      x: rect.width / 2,
+      y: rect.height * TARGET_RATIO,
+    }
+  }
 
   /** 命中反馈：受击帧 + 抖动 / 闪红 + 命中爆点 */
   function triggerHit() {
@@ -78,7 +89,7 @@ export function ReciteMonster({ attackSeq, attackOrigin, attackKind = 'magic' }:
     fxTimer.current = window.setTimeout(() => setFx(false), FX_MS)
   }
 
-  /** 命中点飘出红色伤害数字（和常规模式的伤害飘字一致） */
+  /** 命中点飘出红色伤害数字（坐标相对怪兽区域，和常规模式的伤害飘字一致） */
   function floatDamage(x: number, y: number, amount: number) {
     const layer = dmgLayerRef.current
     if (!layer) return
@@ -100,28 +111,26 @@ export function ReciteMonster({ attackSeq, attackOrigin, attackKind = 'magic' }:
    */
   function fireMagic(): boolean {
     const canvas = canvasRef.current
-    const rect = monsterRef.current?.getBoundingClientRect()
-    if (!canvas || !rect) return false
+    const arena = arenaTarget()
+    if (!canvas || !arena) return false
     const def = pickMagicEffect(lastMagicId.current)
     lastMagicId.current = def.id
     let engine = fxRef.current
     if (!engine || fxIdRef.current !== def.id) {
-      engine = def.create()
+      engine = def.create(ARENA_SCALE)
       engine.attach(canvas)
-      engine.resize(window.innerWidth, window.innerHeight)
       fxRef.current = engine
       fxIdRef.current = def.id
     }
-    const target = {
-      x: rect.left + rect.width / 2,
-      y: rect.top + rect.height * 0.45,
-    }
-    const from = attackOrigin ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 }
+    engine.reset()
+    engine.resize(arena.w, arena.h)
+    // 魔法从区域右下角打向区域正中的小怪兽，整段特效都留在区域里
+    const from = { x: arena.w - 14, y: arena.h - 12 }
     const fired = engine.fire({
       x0: from.x,
       y0: from.y,
-      x1: target.x,
-      y1: target.y,
+      x1: arena.x,
+      y1: arena.y,
       damage: HIT_DAMAGE,
     })
     if (!fired) return false
@@ -148,12 +157,12 @@ export function ReciteMonster({ attackSeq, attackOrigin, attackKind = 'magic' }:
     return true
   }
 
-  /** 闪电劈击：从出发点折线劈到小怪兽身上，稍顿一下再结算受击 */
+  /** 闪电劈击：从区域顶部折线劈到区域正中的小怪兽身上，稍顿一下再结算受击 */
   function strikeBolt(): boolean {
-    const rect = monsterRef.current?.getBoundingClientRect()
-    if (!rect) return false
-    const target = { x: rect.left + rect.width / 2, y: rect.top + rect.height * 0.45 }
-    const from = attackOrigin ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 }
+    const arena = arenaTarget()
+    if (!arena) return false
+    const target = { x: arena.x, y: arena.y }
+    const from = { x: arena.w * 0.62, y: 4 }
     const dx = target.x - from.x
     const dy = target.y - from.y
     const length = Math.hypot(dx, dy) || 1
@@ -184,19 +193,19 @@ export function ReciteMonster({ attackSeq, attackOrigin, attackKind = 'magic' }:
     const reduce = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
     if (attackKind === 'bolt') {
       if (reduce || !strikeBolt()) {
-        const rect = monsterRef.current?.getBoundingClientRect()
+        const arena = arenaTarget()
         triggerHit()
-        if (rect) floatDamage(rect.left + rect.width / 2, rect.top + rect.height * 0.45, HIT_DAMAGE)
+        if (arena) floatDamage(arena.x, arena.y, HIT_DAMAGE)
       }
       return
     }
     if (reduce || !fireMagic()) {
       // 不能播特效时直接结算这一下，反馈不会丢
-      const rect = monsterRef.current?.getBoundingClientRect()
+      const arena = arenaTarget()
       triggerHit()
-      if (rect) floatDamage(rect.left + rect.width / 2, rect.top + rect.height * 0.45, HIT_DAMAGE)
+      if (arena) floatDamage(arena.x, arena.y, HIT_DAMAGE)
     }
-    // 只在攻击序号变化时发射；出发点和攻击类型是点击那一刻定好的
+    // 只在攻击序号变化时发射；攻击类型是点击那一刻定好的
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attackSeq])
 
@@ -212,12 +221,8 @@ export function ReciteMonster({ attackSeq, attackOrigin, attackKind = 'magic' }:
   const faceW = Math.round((frame.toX - frame.fromX) * scale)
 
   return (
-    <>
-      <div
-        ref={monsterRef}
-        className={'recite-monster' + (hit ? ' is-hit' : '')}
-        aria-hidden="true"
-      >
+    <div ref={arenaRef} className="recite-arena" aria-hidden="true">
+      <div className={'recite-monster' + (hit ? ' is-hit' : '')}>
         <div
           className={'recite-monster__face' + (hit ? ' is-flash' : '')}
           style={{
@@ -230,15 +235,15 @@ export function ReciteMonster({ attackSeq, attackOrigin, attackKind = 'magic' }:
         />
         {fx && <img className="recite-monster__fx" src={hitUrl} alt="" />}
       </div>
-      {/* 飞弹画布与伤害飘字层：铺满视口，不吃点击 */}
-      <canvas ref={canvasRef} className="recite-monster__missile" aria-hidden="true" />
+      {/* 飞弹画布与伤害飘字层：只铺满怪兽区域，不溢出、不吃点击 */}
+      <canvas ref={canvasRef} className="recite-monster__missile" />
       {bolt && (
-        <svg key={bolt.key} className="recite-monster__bolt" aria-hidden="true">
+        <svg key={bolt.key} className="recite-monster__bolt">
           <path className="recite-monster__bolt-glow" d={bolt.d} />
           <path className="recite-monster__bolt-core" d={bolt.d} />
         </svg>
       )}
-      <div ref={dmgLayerRef} className="recite-monster__dmg-layer" aria-hidden="true" />
-    </>
+      <div ref={dmgLayerRef} className="recite-monster__dmg-layer" />
+    </div>
   )
 }

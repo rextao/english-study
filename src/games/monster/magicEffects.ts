@@ -29,17 +29,18 @@ export interface PixelAttackFx {
 export interface MagicEffectDef {
   id: string
   label: string
-  create(): PixelAttackFx
+  /** scale = 每个像素占多少 CSS 像素，默认 3；背词页怪兽区域更小时可传 2 */
+  create(scale?: number): PixelAttackFx
 }
 
 /** 魔法特效图库：randomPickMagicEffect 从这里随机挑 */
 export const MAGIC_EFFECTS: MagicEffectDef[] = [
-  { id: 'missile', label: '魔法飞弹', create: () => new MagicMissileFx() },
-  { id: 'ice-lance', label: '冰枪', create: () => new IceLanceFx() },
-  { id: 'lightning-call', label: '闪电召唤', create: () => new LightningCallFx() },
-  { id: 'nuke', label: '核爆', create: () => new NukeFx() },
-  { id: 'star-fall', label: '星落', create: () => new StarFallFx() },
-  { id: 'shadow-tendrils', label: '暗影触须', create: () => new ShadowTendrilsFx() },
+  { id: 'missile', label: '魔法飞弹', create: scale => new MagicMissileFx(scale) },
+  { id: 'ice-lance', label: '冰枪', create: scale => new IceLanceFx(scale) },
+  { id: 'lightning-call', label: '闪电召唤', create: scale => new LightningCallFx(scale) },
+  { id: 'nuke', label: '核爆', create: scale => new NukeFx(scale) },
+  { id: 'star-fall', label: '星落', create: scale => new StarFallFx(scale) },
+  { id: 'shadow-tendrils', label: '暗影触须', create: scale => new ShadowTendrilsFx(scale) },
 ]
 
 /** 随机抽一个魔法特效；传了上一次的 id 时会避开它，连续两次不重样（只有一种时除外） */

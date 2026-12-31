@@ -1,10 +1,23 @@
-/* 背词页左上角的小怪兽：绝对定位、不占排版；受击抖动 / 闪红沿用 games/monster 的节奏 */
+/* 背词页左上角的怪兽区域：小怪兽在区域正中，所有攻击特效都画在这块区域里并被裁切 */
 
-.recite-monster {
+.recite-arena {
   position: absolute;
   top: calc(env(safe-area-inset-top) + 10px);
   left: clamp(12px, 2vw, 20px);
   z-index: 4;
+  width: clamp(240px, 40vw, 320px);
+  height: clamp(180px, 32vw, 236px);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 18px;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 58%, rgba(44, 24, 82, .26), rgba(44, 24, 82, 0) 72%);
+}
+
+.recite-monster {
+  position: relative;
+  z-index: 1;
   display: grid;
   place-items: center;
   pointer-events: none;
@@ -61,22 +74,22 @@
   100% { opacity: 0; transform: translate(-50%, -50%) scale(1.12) rotate(2deg); }
 }
 
-/* 像素魔法飞弹画布：低分辨率画布被 CSS 放大成像素颗粒，铺满视口 */
+/* 像素魔法飞弹画布：低分辨率画布被 CSS 放大成像素颗粒，只铺满怪兽区域 */
 .recite-monster__missile {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  z-index: 5;
+  z-index: 2;
   width: 100%;
   height: 100%;
   pointer-events: none;
   image-rendering: pixelated;
 }
 
-/* 闪电劈击（点「不会」后的攻击）：橙黄色电弧 + 白色亮芯，闪两下就消失 */
+/* 闪电劈击（点「不会」后的攻击）：橙黄色电弧 + 白色亮芯，闪两下就消失，只铺满怪兽区域 */
 .recite-monster__bolt {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  z-index: 5;
+  z-index: 2;
   width: 100%;
   height: 100%;
   pointer-events: none;
@@ -109,11 +122,11 @@
   100% { opacity: 0; }
 }
 
-/* 伤害飘字层：铺满视口，数字由 JS 直接塞进来，播完自己删 */
+/* 伤害飘字层：铺满怪兽区域，数字由 JS 直接塞进来，播完自己删 */
 .recite-monster__dmg-layer {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  z-index: 6;
+  z-index: 3;
   pointer-events: none;
 }
 
