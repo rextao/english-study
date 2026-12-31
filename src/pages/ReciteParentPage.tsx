@@ -154,6 +154,8 @@ export function ReciteParentPage({ onBack, onSaved }: ReciteParentPageProps) {
   const [error, setError] = useState('')
   const [savingId, setSavingId] = useState('')
   const [notice, setNotice] = useState('')
+  /** 已保存记录默认折叠，点「展开」才展示 */
+  const [recordsOpen, setRecordsOpen] = useState(false)
 
   const reload = useCallback(async () => {
     setLoading(true)
@@ -177,12 +179,14 @@ export function ReciteParentPage({ onBack, onSaved }: ReciteParentPageProps) {
   useEffect(() => { void reload() }, [reload])
 
   const current = useMemo(() => (active ? pendingView(active) : null), [active])
-  /** 跨周待保存：按周倒序（服务端已排好），同一次学习一条 */
+  /** 一张都没判定的会话＝未学习的任务，不算待保存 */
+  const visibleCurrent = current && current.judgedCount > 0 ? current : null
+  /** 跨周待保存：按周倒序（服务端已排好），同一次学习一条；一张都没判定的不显示 */
   const staleViews = useMemo(() => {
     const list: Array<{ week: RecitePendingSession; view: PendingView }> = []
     for (const item of pending) {
       const view = pendingView(item)
-      if (view) list.push({ week: item, view })
+      if (view && view.judgedCount > 0) list.push({ week: item, view })
     }
     return list
   }, [pending])
@@ -230,20 +234,20 @@ export function ReciteParentPage({ onBack, onSaved }: ReciteParentPageProps) {
               <div>
                 <h2 className="parent-recite__title">待保存记录</h2>
                 <p className="hint">
-                  {current ? formatDay(current.startedAt || Date.now()) : '当前没有进行中的背诵'}
+                  {visibleCurrent ? formatDay(visibleCurrent.startedAt || Date.now()) : '当前没有进行中的背诵'}
                 </p>
               </div>
-              {current && (
+              {visibleCurrent && (
                 <span className="parent-recite__count">
-                  已判定 {current.judgedCount} / {current.pendingCount} 张
+                  已判定 {visibleCurrent.judgedCount} / {visibleCurrent.pendingCount} 张
                 </span>
               )}
             </div>
 
-            {current ? (
+            {visibleCurrent ? (
               <>
                 <ul className="parent-recite__words">
-                  {current.rows.map(row => (
+                  {visibleCurrent.rows.map(row => (
                     <li key={row.key} className="parent-recite__row">
                       <div className="parent-recite__word">
                         <b>{row.word}</b>
@@ -253,18 +257,18 @@ export function ReciteParentPage({ onBack, onSaved }: ReciteParentPageProps) {
                     </li>
                   ))}
                 </ul>
-                {current.missing > 0 && (
+                {visibleCurrent.missing > 0 && (
                   <p className="callout callout--warn">
-                    还有 {current.missing} 张卡片没有判定，等孩子背完再保存。
+                    还有 {visibleCurrent.missing} 张卡片没有判定，等孩子背完再保存。
                   </p>
                 )}
                 <div className="parent-recite__actions">
                   <Button
                     type="primary"
-                    onClick={() => { void save(current) }}
-                    disabled={current.pendingCount === 0 || current.missing > 0 || Boolean(savingId)}
+                    onClick={() => { void save(visibleCurrent) }}
+                    disabled={visibleCurrent.pendingCount === 0 || visibleCurrent.missing > 0 || Boolean(savingId)}
                   >
-                    {savingId === current.sessionId ? '保存中…' : '保存记录'}
+                    {savingId === visibleCurrent.sessionId ? '保存中…' : '保存记录'}
                   </Button>
                   <span className="hint">保存后才会推进复习轮次、累计会 / 不会次数。</span>
                 </div>
@@ -329,11 +333,16 @@ export function ReciteParentPage({ onBack, onSaved }: ReciteParentPageProps) {
             <div className="parent-recite__head">
               <div>
                 <h2 className="parent-recite__title">已保存记录</h2>
-                <p className="hint">按保存时间倒序，最多显示最近 20 次</p>
+                <p className="hint">按保存时间倒序，最多显示最近 20 次 · 共 {records.length} 条</p>
               </div>
+              {records.length > 0 && (
+                <Button onClick={() => setRecordsOpen(open => !open)}>
+                  {recordsOpen ? '收起' : '展开'}
+                </Button>
+              )}
             </div>
 
-            {records.length === 0 ? (
+            {!recordsOpen ? null : records.length === 0 ? (
               <p className="empty empty--inline">还没有保存过背诵记录。</p>
             ) : (
               <div className="parent-recite__records">
