@@ -48,7 +48,7 @@
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 84px;
+  width: 108px;
   height: auto;
   transform: translate(-50%, -50%);
   animation: recite-monster-fx .62s ease-out forwards;
@@ -61,8 +61,45 @@
   100% { opacity: 0; transform: translate(-50%, -50%) scale(1.12) rotate(2deg); }
 }
 
+/* 像素魔法飞弹画布：低分辨率画布被 CSS 放大成像素颗粒，铺满视口 */
+.recite-monster__missile {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  image-rendering: pixelated;
+}
+
+/* 伤害飘字层：铺满视口，数字由 JS 直接塞进来，播完自己删 */
+.recite-monster__dmg-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+
+.recite-monster__dmg {
+  position: absolute;
+  color: #E05858;
+  font-size: 24px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 0 #fff, 0 0 6px #fff, 0 2px 5px rgba(120, 40, 50, .4);
+  pointer-events: none;
+  animation: recite-monster-dmg 1s ease-out forwards;
+}
+
+@keyframes recite-monster-dmg {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(.6); }
+  20% { opacity: 1; transform: translate(-50%, -80%) scale(1.15); }
+  100% { opacity: 0; transform: translate(-50%, -160%) scale(1); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .recite-monster.is-hit,
   .recite-monster__face.is-flash,
-  .recite-monster__fx { animation: none; }
+  .recite-monster__fx,
+  .recite-monster__dmg { animation: none; }
 }

@@ -6,6 +6,7 @@ import { useRecitePreload } from '../hooks/useRecitePreload'
 import type { ReciteCard, ReciteSessionPayload, ReciteTask } from '../hooks/useRecite'
 import { ReciteDebugPanel } from '../components/ReciteDebugPanel'
 import { ReciteMonster } from '../components/ReciteMonster'
+import type { AttackOrigin } from '../components/ReciteMonster'
 import { SENTENCE_SPEAKING_RATE, speak, speechErrorMessage, stopSpeech } from '../utils/speech'
 import { flushQueuedRecordings } from '../utils/reciteRecordingUpload'
 import './RecitePage.css'
@@ -342,6 +343,8 @@ export function RecitePage({
   // 怪兽模式：打开后隐藏顶部进度条，左上角显示小怪兽；点弹窗「下一个」后攻击它一下
   const [monsterMode, setMonsterMode] = useState(readMonsterPref)
   const [attackSeq, setAttackSeq] = useState(0)
+  // 飞弹从确认弹窗的位置打出去：点击那一刻先量好弹窗中心，再关弹窗
+  const [attackOrigin, setAttackOrigin] = useState<AttackOrigin | null>(null)
   const week = homeTask ?? payload?.task ?? null
   // 完成页「继续学习」：本周计划里还有没建过会话、并且已经选好单词的次数才能接着学；
   // 学完但家长还没保存的那一次已经有会话了，不占「还能学」的名额
@@ -368,6 +371,9 @@ export function RecitePage({
   /** 触发一次对左上角小怪兽的攻击（只在怪兽模式打开时有用） */
   function attackMonster() {
     if (!monsterMode) return
+    const popup = document.querySelector('.recite-ask__card')
+    const rect = popup?.getBoundingClientRect()
+    setAttackOrigin(rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null)
     setAttackSeq(value => value + 1)
   }
 
@@ -681,7 +687,7 @@ export function RecitePage({
             <b>正在准备今天的学习…</b>
           </div>
                     {debugButton}
-          {monsterMode && <ReciteMonster attackSeq={attackSeq} />}
+          {monsterMode && <ReciteMonster attackSeq={attackSeq} attackOrigin={attackOrigin} />}
       {debugPanel}
         </div>
       )
@@ -695,7 +701,7 @@ export function RecitePage({
             <button type="button" className="recite__state-btn" onClick={onReload}>重试读取</button>
           </div>
                     {debugButton}
-          {monsterMode && <ReciteMonster attackSeq={attackSeq} />}
+          {monsterMode && <ReciteMonster attackSeq={attackSeq} attackOrigin={attackOrigin} />}
       {debugPanel}
         </div>
       )
@@ -709,7 +715,7 @@ export function RecitePage({
             <p>请先在英语学习页准备本周任务。</p>
           </div>
                     {debugButton}
-          {monsterMode && <ReciteMonster attackSeq={attackSeq} />}
+          {monsterMode && <ReciteMonster attackSeq={attackSeq} attackOrigin={attackOrigin} />}
       {debugPanel}
         </div>
       )
@@ -745,7 +751,7 @@ export function RecitePage({
           ))}
         </div>
                 {debugButton}
-        {monsterMode && <ReciteMonster attackSeq={attackSeq} />}
+        {monsterMode && <ReciteMonster attackSeq={attackSeq} attackOrigin={attackOrigin} />}
       {debugPanel}
       </div>
     )
@@ -759,7 +765,7 @@ export function RecitePage({
           <b>正在准备今天的学习…</b>
         </div>
                 {debugButton}
-        {monsterMode && <ReciteMonster attackSeq={attackSeq} />}
+        {monsterMode && <ReciteMonster attackSeq={attackSeq} attackOrigin={attackOrigin} />}
       {debugPanel}
       </div>
     )
@@ -774,7 +780,7 @@ export function RecitePage({
           <button type="button" className="recite__state-btn" onClick={onReload}>重试读取</button>
         </div>
                 {debugButton}
-        {monsterMode && <ReciteMonster attackSeq={attackSeq} />}
+        {monsterMode && <ReciteMonster attackSeq={attackSeq} attackOrigin={attackOrigin} />}
       {debugPanel}
       </div>
     )
@@ -789,7 +795,7 @@ export function RecitePage({
           <p>请先在英语学习页准备本周任务。</p>
         </div>
                 {debugButton}
-        {monsterMode && <ReciteMonster attackSeq={attackSeq} />}
+        {monsterMode && <ReciteMonster attackSeq={attackSeq} attackOrigin={attackOrigin} />}
       {debugPanel}
       </div>
     )
@@ -822,7 +828,7 @@ export function RecitePage({
           </div>
         ))}
         {debugButton}
-        {monsterMode && <ReciteMonster attackSeq={attackSeq} />}
+        {monsterMode && <ReciteMonster attackSeq={attackSeq} attackOrigin={attackOrigin} />}
       {debugPanel}
       </div>
     )
@@ -1123,7 +1129,7 @@ export function RecitePage({
           </div>
         </div>
       )}
-      {monsterMode && <ReciteMonster attackSeq={attackSeq} />}
+      {monsterMode && <ReciteMonster attackSeq={attackSeq} attackOrigin={attackOrigin} />}
       {debugPanel}
     </div>
   )
