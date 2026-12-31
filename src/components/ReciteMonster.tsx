@@ -21,6 +21,17 @@ const HIT_MS = 480
 const FX_MS = 620
 /** 每次攻击造成的伤害（与常规模式一次配对相同） */
 const HIT_DAMAGE = 100
+/** 背词页小怪兽的血量：5 下打空，和常规模式一样按血量切四格状态 */
+const HP_MAX = HIT_DAMAGE * 5
+/** 残血阈值：血量不高于 40% 时切到「残血虚弱」 */
+const WEAK_RATIO = 0.4
+/** 战败后躺一会儿再换下一只怪兽满血登场（毫秒） */
+const REVIVE_MS = 1200
+/** 精灵图从左到右四格状态：满血待机 / 受击痛苦 / 残血虚弱 / 最后关头（战败） */
+const MOOD_IDLE = 0
+const MOOD_HIT = 1
+const MOOD_WEAK = 2
+const MOOD_DEFEATED = 3
 /** 怪兽区域比较小，像素特效每个像素占 2 个 CSS 像素，画面更舒展 */
 const ARENA_SCALE = 2
 /** 命中点在区域里的纵向位置：和小怪兽身体中心对齐 */
@@ -44,7 +55,13 @@ interface ReciteMonsterProps {
 
 export function ReciteMonster({ attackSeq, attackKind = 'magic' }: ReciteMonsterProps) {
   // 每次进页面按轮换顺序换下一只，7 只轮完从头再开始（和 games/monster 共用同一套图库与轮换）
-  const [sheet] = useState(nextMonsterSheet)
+  // 每次进页面按轮换顺序换下一只，7 只轮完从头再开始（和 games/monster 共用同一套图库与轮换）；
+  // 战败后换下一只重新登场，所以用 state 存图库
+  const [sheet, setSheet] = useState(nextMonsterSheet)
+  // 当前显示哪一格状态（0 满血待机 / 1 受击痛苦 / 2 残血虚弱 / 3 战败），和 games/monster 的四格一致
+  const [mood, setMood] = useState(MOOD_IDLE)
+  // 当前剩余血量，只用来决定切哪一格状态
+  const hpRef = useRef(HP_MAX)
   const [hit, setHit] = useState(false)
   const [fx, setFx] = useState(false)
   // 闪电劈击的折线路径（区域坐标）；null 表示没有闪电
@@ -61,6 +78,8 @@ export function ReciteMonster({ attackSeq, attackKind = 'magic' }: ReciteMonster
   const hitTimer = useRef(0)
   const fxTimer = useRef(0)
   const boltTimer = useRef(0)
+  const moodTimer = useRef(0)
+  const reviveTimer = useRef(0)
 
   useEffect(() => () => {
     window.cancelAnimationFrame(rafRef.current)
@@ -79,14 +98,34 @@ export function ReciteMonster({ attackSeq, attackKind = 'magic' }: ReciteMonster
     }
   }
 
-  /** 命中反馈：受击帧 + 抖动 / 闪红 + 命中爆点 */
+  /**
+   * 命中反馈：受击帧 + 抖动 / 闪红 + 命中爆点，同时扣血并在受击表情播完后按血量切格子：
+   * 血量见底 → 战败，等一会儿换下一只怪兽满血登场；血量不高于 40% → 残血虚弱；否则回满血待机。
+   */
   function triggerHit() {
     setHit(true)
     setFx(true)
+    setMood(MOOD_HIT)
+    hpRef.current = Math.max(0, hpRef.current - HIT_DAMAGE)
     window.clearTimeout(hitTimer.current)
     window.clearTimeout(fxTimer.current)
+    window.clearTimeout(moodTimer.current)
+    window.clearTimeout(reviveTimer.current)
     hitTimer.current = window.setTimeout(() => setHit(false), HIT_MS)
     fxTimer.current = window.setTimeout(() => setFx(false), FX_MS)
+    moodTimer.current = window.setTimeout(() => {
+      const hp = hpRef.current
+      if (hp <= 0) {
+        setMood(MOOD_DEFEATED)
+        reviveTimer.current = window.setTimeout(() => {
+          hpRef.current = HP_MAX
+          setSheet(nextMonsterSheet())
+          setMood(MOOD_IDLE)
+        }, REVIVE_MS)
+        return
+      }
+      setMood(hp <= HP_MAX * WEAK_RATIO ? MOOD_WEAK : MOOD_IDLE)
+    }, HIT_MS)
   }
 
   /** 命中点飘出红色伤害数字（坐标相对怪兽区域，和常规模式的伤害飘字一致） */
@@ -213,11 +252,14 @@ export function ReciteMonster({ attackSeq, attackKind = 'magic' }: ReciteMonster
     window.clearTimeout(hitTimer.current)
     window.clearTimeout(fxTimer.current)
     window.clearTimeout(boltTimer.current)
+    window.clearTimeout(moodTimer.current)
+    window.clearTimeout(reviveTimer.current)
     window.cancelAnimationFrame(rafRef.current)
   }, [])
 
   const scale = FACE_H / (sheet.artBottomY - sheet.artTopY)
-  const frame = sheet.frames[hit ? 1 : 0] ?? sheet.frames[0]
+  // 四格状态图：满血待机 / 受击痛苦 / 残血虚弱 / 战败，和 games/monster 用同一组裁剪
+  const frame = sheet.frames[mood] ?? sheet.frames[0]
   const faceW = Math.round((frame.toX - frame.fromX) * scale)
 
   return (
