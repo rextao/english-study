@@ -6,7 +6,7 @@ import { useRecitePreload } from '../hooks/useRecitePreload'
 import type { ReciteCard, ReciteSessionPayload, ReciteTask } from '../hooks/useRecite'
 import { ReciteDebugPanel } from '../components/ReciteDebugPanel'
 import { ReciteMonster } from '../components/ReciteMonster'
-import type { AttackOrigin } from '../components/ReciteMonster'
+import type { AttackKind, AttackOrigin } from '../components/ReciteMonster'
 import { SENTENCE_SPEAKING_RATE, speak, speechErrorMessage, stopSpeech } from '../utils/speech'
 import { flushQueuedRecordings } from '../utils/reciteRecordingUpload'
 import './RecitePage.css'
@@ -343,8 +343,10 @@ export function RecitePage({
   // 怪兽模式：打开后隐藏顶部进度条，左上角显示小怪兽；点弹窗「下一个」后攻击它一下
   const [monsterMode, setMonsterMode] = useState(readMonsterPref)
   const [attackSeq, setAttackSeq] = useState(0)
-  // 飞弹从确认弹窗的位置打出去：点击那一刻先量好弹窗中心，再关弹窗
+  // 飞弹 / 闪电从弹窗或卡片的位置打出去：点击那一刻先量好位置，再关弹窗
   const [attackOrigin, setAttackOrigin] = useState<AttackOrigin | null>(null)
+  // 点「会」用魔法飞弹，点「不会」用闪电劈击（两种特效区分开）
+  const [attackKind, setAttackKind] = useState<AttackKind>('missile')
   const week = homeTask ?? payload?.task ?? null
   // 完成页「继续学习」：本周计划里还有没建过会话、并且已经选好单词的次数才能接着学；
   // 学完但家长还没保存的那一次已经有会话了，不占「还能学」的名额
@@ -368,12 +370,16 @@ export function RecitePage({
     writeMonsterPref(next)
   }
 
-  /** 触发一次对左上角小怪兽的攻击（只在怪兽模式打开时有用） */
-  function attackMonster() {
+  /**
+   * 触发一次对左上角小怪兽的攻击（只在怪兽模式打开时有用）。
+   * 出发点优先用确认弹窗中心，其次用当前卡片中心；kind 决定特效类型。
+   */
+  function attackMonster(kind: AttackKind) {
     if (!monsterMode) return
-    const popup = document.querySelector('.recite-ask__card')
-    const rect = popup?.getBoundingClientRect()
+    const anchor = document.querySelector('.recite-ask__card') ?? document.querySelector('.recite-card')
+    const rect = anchor?.getBoundingClientRect()
     setAttackOrigin(rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null)
+    setAttackKind(kind)
     setAttackSeq(value => value + 1)
   }
 
@@ -551,10 +557,11 @@ export function RecitePage({
     setAskStep('reveal')
   }
 
-  /** 亮出中文后点「下一个」：关掉确认卡片，攻击小怪兽，再照常播离场动画进下一张 */
+  /** 亮出中文后点「下一个」：关掉确认卡片，按「会 / 不会」打不同特效，再照常播离场动画进下一张 */
   function nextFromAsk() {
+    const result = card ? answers[card.id]?.result : undefined
     setAskStep(null)
-    attackMonster()
+    attackMonster(result === 'unknown' ? 'bolt' : 'missile')
     leaveToNext()
   }
 
@@ -577,6 +584,8 @@ export function RecitePage({
 
   function nextCard() {
     if (!card || !answers[card.id]) return
+    // 点「不会」翻面后点「下一个」：用闪电劈击；其它情况用魔法飞弹
+    attackMonster(answers[card.id].result === 'unknown' ? 'bolt' : 'missile')
     leaveToNext()
   }
 
@@ -687,7 +696,9 @@ export function RecitePage({
             <b>正在准备今天的学习…</b>
           </div>
                     {debugButton}
-          {monsterMode && <ReciteMonster attackSeq={attackSeq} attackOrigin={attackOrigin} />}
+          {monsterMode && (
+        <ReciteMonster attackSeq={attackSeq} attackOrigin={attackOrigin} attackKind={attackKind} />
+      )}
       {debugPanel}
         </div>
       )
@@ -701,7 +712,9 @@ export function RecitePage({
             <button type="button" className="recite__state-btn" onClick={onReload}>重试读取</button>
           </div>
                     {debugButton}
-          {monsterMode && <ReciteMonster attackSeq={attackSeq} attackOrigin={attackOrigin} />}
+          {monsterMode && (
+        <ReciteMonster attackSeq={attackSeq} attackOrigin={attackOrigin} attackKind={attackKind} />
+      )}
       {debugPanel}
         </div>
       )
@@ -715,7 +728,9 @@ export function RecitePage({
             <p>请先在英语学习页准备本周任务。</p>
           </div>
                     {debugButton}
-          {monsterMode && <ReciteMonster attackSeq={attackSeq} attackOrigin={attackOrigin} />}
+          {monsterMode && (
+        <ReciteMonster attackSeq={attackSeq} attackOrigin={attackOrigin} attackKind={attackKind} />
+      )}
       {debugPanel}
         </div>
       )
@@ -751,7 +766,9 @@ export function RecitePage({
           ))}
         </div>
                 {debugButton}
-        {monsterMode && <ReciteMonster attackSeq={attackSeq} attackOrigin={attackOrigin} />}
+        {monsterMode && (
+        <ReciteMonster attackSeq={attackSeq} attackOrigin={attackOrigin} attackKind={attackKind} />
+      )}
       {debugPanel}
       </div>
     )
@@ -765,7 +782,9 @@ export function RecitePage({
           <b>正在准备今天的学习…</b>
         </div>
                 {debugButton}
-        {monsterMode && <ReciteMonster attackSeq={attackSeq} attackOrigin={attackOrigin} />}
+        {monsterMode && (
+        <ReciteMonster attackSeq={attackSeq} attackOrigin={attackOrigin} attackKind={attackKind} />
+      )}
       {debugPanel}
       </div>
     )
@@ -780,7 +799,9 @@ export function RecitePage({
           <button type="button" className="recite__state-btn" onClick={onReload}>重试读取</button>
         </div>
                 {debugButton}
-        {monsterMode && <ReciteMonster attackSeq={attackSeq} attackOrigin={attackOrigin} />}
+        {monsterMode && (
+        <ReciteMonster attackSeq={attackSeq} attackOrigin={attackOrigin} attackKind={attackKind} />
+      )}
       {debugPanel}
       </div>
     )
@@ -795,7 +816,9 @@ export function RecitePage({
           <p>请先在英语学习页准备本周任务。</p>
         </div>
                 {debugButton}
-        {monsterMode && <ReciteMonster attackSeq={attackSeq} attackOrigin={attackOrigin} />}
+        {monsterMode && (
+        <ReciteMonster attackSeq={attackSeq} attackOrigin={attackOrigin} attackKind={attackKind} />
+      )}
       {debugPanel}
       </div>
     )
@@ -828,7 +851,9 @@ export function RecitePage({
           </div>
         ))}
         {debugButton}
-        {monsterMode && <ReciteMonster attackSeq={attackSeq} attackOrigin={attackOrigin} />}
+        {monsterMode && (
+        <ReciteMonster attackSeq={attackSeq} attackOrigin={attackOrigin} attackKind={attackKind} />
+      )}
       {debugPanel}
       </div>
     )
@@ -1129,7 +1154,9 @@ export function RecitePage({
           </div>
         </div>
       )}
-      {monsterMode && <ReciteMonster attackSeq={attackSeq} attackOrigin={attackOrigin} />}
+      {monsterMode && (
+        <ReciteMonster attackSeq={attackSeq} attackOrigin={attackOrigin} attackKind={attackKind} />
+      )}
       {debugPanel}
     </div>
   )

@@ -27,18 +27,25 @@ export interface AttackOrigin {
   y: number
 }
 
+/** 攻击方式：missile = 魔法飞弹（点「会」），bolt = 闪电劈击（点「不会」） */
+export type AttackKind = 'missile' | 'bolt'
+
 interface ReciteMonsterProps {
   /** 每次 +1 触发一次攻击；0 表示还没攻击过 */
   attackSeq: number
-  /** 飞弹出发的位置（视口坐标）；不传就从画面正中间打出 */
+  /** 飞弹 / 闪电出发的位置（视口坐标）；不传就从画面正中间打出 */
   attackOrigin?: AttackOrigin | null
+  /** 攻击特效类型，默认是魔法飞弹 */
+  attackKind?: AttackKind
 }
 
-export function ReciteMonster({ attackSeq, attackOrigin }: ReciteMonsterProps) {
+export function ReciteMonster({ attackSeq, attackOrigin, attackKind = 'missile' }: ReciteMonsterProps) {
   // 每次进页面按轮换顺序换下一只，7 只轮完从头再开始（和 games/monster 共用同一套图库与轮换）
   const [sheet] = useState(nextMonsterSheet)
   const [hit, setHit] = useState(false)
   const [fx, setFx] = useState(false)
+  // 闪电劈击的折线路径（视口坐标）；null 表示没有闪电
+  const [bolt, setBolt] = useState<{ key: number; d: string } | null>(null)
   const monsterRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const dmgLayerRef = useRef<HTMLDivElement | null>(null)
@@ -47,6 +54,7 @@ export function ReciteMonster({ attackSeq, attackOrigin }: ReciteMonsterProps) {
   const rafRef = useRef(0)
   const hitTimer = useRef(0)
   const fxTimer = useRef(0)
+  const boltTimer = useRef(0)
 
   // 飞弹画布铺满视口：按视口尺寸建缓冲，窗口变化跟着重建
   useEffect(() => {
@@ -131,22 +139,62 @@ export function ReciteMonster({ attackSeq, attackOrigin }: ReciteMonsterProps) {
     return true
   }
 
+  /** 闪电劈击：从出发点折线劈到小怪兽身上，稍顿一下再结算受击 */
+  function strikeBolt(): boolean {
+    const rect = monsterRef.current?.getBoundingClientRect()
+    if (!rect) return false
+    const target = { x: rect.left + rect.width / 2, y: rect.top + rect.height * 0.45 }
+    const from = attackOrigin ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 }
+    const dx = target.x - from.x
+    const dy = target.y - from.y
+    const length = Math.hypot(dx, dy) || 1
+    const nx = -dy / length
+    const ny = dx / length
+    const steps = 4
+    let d = 'M ' + from.x + ' ' + from.y
+    for (let i = 1; i < steps; i += 1) {
+      const t = i / steps
+      const offset = (Math.random() - 0.5) * Math.min(70, length * 0.18)
+      d += ' L ' + (from.x + dx * t + nx * offset) + ' ' + (from.y + dy * t + ny * offset)
+    }
+    d += ' L ' + target.x + ' ' + target.y
+    setBolt({ key: attackSeq, d })
+    window.clearTimeout(boltTimer.current)
+    boltTimer.current = window.setTimeout(() => setBolt(null), 420)
+    // 电弧先落下，再出现受击反馈和伤害数字
+    window.clearTimeout(hitTimer.current)
+    hitTimer.current = window.setTimeout(() => {
+      triggerHit()
+      floatDamage(target.x, target.y, HIT_DAMAGE)
+    }, 110)
+    return true
+  }
+
   useEffect(() => {
     if (attackSeq <= 0) return
     const reduce = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+    if (attackKind === 'bolt') {
+      if (reduce || !strikeBolt()) {
+        const rect = monsterRef.current?.getBoundingClientRect()
+        triggerHit()
+        if (rect) floatDamage(rect.left + rect.width / 2, rect.top + rect.height * 0.45, HIT_DAMAGE)
+      }
+      return
+    }
     if (reduce || !fireMissile()) {
       // 不能播飞弹时直接结算这一下，反馈不会丢
       const rect = monsterRef.current?.getBoundingClientRect()
       triggerHit()
       if (rect) floatDamage(rect.left + rect.width / 2, rect.top + rect.height * 0.45, HIT_DAMAGE)
     }
-    // 只在攻击序号变化时发射；出发点是点击那一刻算好的
+    // 只在攻击序号变化时发射；出发点和攻击类型是点击那一刻定好的
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attackSeq])
 
   useEffect(() => () => {
     window.clearTimeout(hitTimer.current)
     window.clearTimeout(fxTimer.current)
+    window.clearTimeout(boltTimer.current)
     window.cancelAnimationFrame(rafRef.current)
   }, [])
 
@@ -175,6 +223,12 @@ export function ReciteMonster({ attackSeq, attackOrigin }: ReciteMonsterProps) {
       </div>
       {/* 飞弹画布与伤害飘字层：铺满视口，不吃点击 */}
       <canvas ref={canvasRef} className="recite-monster__missile" aria-hidden="true" />
+      {bolt && (
+        <svg key={bolt.key} className="recite-monster__bolt" aria-hidden="true">
+          <path className="recite-monster__bolt-glow" d={bolt.d} />
+          <path className="recite-monster__bolt-core" d={bolt.d} />
+        </svg>
+      )}
       <div ref={dmgLayerRef} className="recite-monster__dmg-layer" aria-hidden="true" />
     </>
   )
