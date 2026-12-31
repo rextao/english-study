@@ -10,9 +10,7 @@
   display: grid;
   place-items: center;
   overflow: hidden;
-  border-radius: 18px;
   pointer-events: none;
-  background: radial-gradient(ellipse at 50% 58%, rgba(44, 24, 82, .26), rgba(44, 24, 82, 0) 72%);
 }
 
 .recite-monster {
