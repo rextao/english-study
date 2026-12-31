@@ -1,12 +1,13 @@
 /**
  * ReciteMonster — 背词页左上角的小怪兽（调试面板的「怪兽模式」）。
  * 样式与 games/monster 常规模式的怪兽一致：同一份精灵图、同一套四帧状态裁剪；
- * 攻击效果也复用常规模式的像素魔法飞弹（MagicMissileFx）和命中爆点，飞弹命中后
- * 小怪兽换成受击帧并抖动 / 闪红，同时飘出伤害数字。
+ * 点「会」从 MAGIC_EFFECTS 里随机抽一种魔法特效（魔法飞弹 / 冰枪…，见 magicEffects.ts），
+ * 点「不会」用闪电劈击；命中后小怪兽换成受击帧并抖动 / 闪红，同时飘出伤害数字。
  */
 
 import { useEffect, useRef, useState } from 'react'
-import { MagicMissileFx } from '../games/monster/magicMissile'
+import { pickMagicEffect } from '../games/monster/magicEffects'
+import type { PixelAttackFx } from '../games/monster/magicEffects'
 import { nextMonsterSheet } from '../games/monster/sheets'
 import hitUrl from '../games/monster/images/hit-fx.png'
 import './ReciteMonster.css'
@@ -19,27 +20,24 @@ const HIT_MS = 480
 const FX_MS = 620
 /** 每次攻击造成的伤害（与常规模式一次配对相同） */
 const HIT_DAMAGE = 100
-/** 飞弹从蓄力到命中结束的总时长（秒），留一点余量给拖尾和爆点 */
-const SHOT_MS = 1500
-
 export interface AttackOrigin {
   x: number
   y: number
 }
 
-/** 攻击方式：missile = 魔法飞弹（点「会」），bolt = 闪电劈击（点「不会」） */
-export type AttackKind = 'missile' | 'bolt'
+/** 攻击方式：magic = 随机魔法（点「会」，从 MAGIC_EFFECTS 里随机抽），bolt = 闪电劈击（点「不会」） */
+export type AttackKind = 'magic' | 'bolt'
 
 interface ReciteMonsterProps {
   /** 每次 +1 触发一次攻击；0 表示还没攻击过 */
   attackSeq: number
   /** 飞弹 / 闪电出发的位置（视口坐标）；不传就从画面正中间打出 */
   attackOrigin?: AttackOrigin | null
-  /** 攻击特效类型，默认是魔法飞弹 */
+  /** 攻击特效类型，默认是随机魔法 */
   attackKind?: AttackKind
 }
 
-export function ReciteMonster({ attackSeq, attackOrigin, attackKind = 'missile' }: ReciteMonsterProps) {
+export function ReciteMonster({ attackSeq, attackOrigin, attackKind = 'magic' }: ReciteMonsterProps) {
   // 每次进页面按轮换顺序换下一只，7 只轮完从头再开始（和 games/monster 共用同一套图库与轮换）
   const [sheet] = useState(nextMonsterSheet)
   const [hit, setHit] = useState(false)
@@ -49,26 +47,24 @@ export function ReciteMonster({ attackSeq, attackOrigin, attackKind = 'missile' 
   const monsterRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const dmgLayerRef = useRef<HTMLDivElement | null>(null)
-  const fxRef = useRef<MagicMissileFx | null>(null)
-  if (fxRef.current === null) fxRef.current = new MagicMissileFx()
+  // 当前正在用的像素攻击特效（魔法飞弹 / 冰枪…）：按抽到的特效现建，共用同一块画布
+  const fxRef = useRef<PixelAttackFx | null>(null)
+  const fxIdRef = useRef('')
+  // 上一次抽到的魔法 id：随机时避开它，连续两次不重样
+  const lastMagicId = useRef<string | undefined>(undefined)
   const rafRef = useRef(0)
   const hitTimer = useRef(0)
   const fxTimer = useRef(0)
   const boltTimer = useRef(0)
 
-  // 飞弹画布铺满视口：按视口尺寸建缓冲，窗口变化跟着重建
+  // 特效画布铺满视口：窗口变化时按新尺寸重建当前特效的缓冲
   useEffect(() => {
-    const canvas = canvasRef.current
-    const engine = fxRef.current
-    if (!canvas || !engine) return
-    engine.attach(canvas)
-    const resize = () => engine.resize(window.innerWidth, window.innerHeight)
-    resize()
+    const resize = () => fxRef.current?.resize(window.innerWidth, window.innerHeight)
     window.addEventListener('resize', resize)
     return () => {
       window.removeEventListener('resize', resize)
       window.cancelAnimationFrame(rafRef.current)
-      engine.reset()
+      fxRef.current?.reset()
     }
   }, [])
 
@@ -98,11 +94,24 @@ export function ReciteMonster({ attackSeq, attackOrigin, attackKind = 'missile' 
     window.setTimeout(remove, 1200)
   }
 
-  /** 发射一颗攻击飞弹，命中时再结算受击反馈；返回 false 表示不能播（调用方直接结算） */
-  function fireMissile(): boolean {
-    const engine = fxRef.current
+  /**
+   * 随机抽一种魔法特效发射，命中时再结算受击反馈；返回 false 表示不能播（调用方直接结算）。
+   * 新增魔法只要往 MAGIC_EFFECTS 里加条目，这里不用改。
+   */
+  function fireMagic(): boolean {
+    const canvas = canvasRef.current
     const rect = monsterRef.current?.getBoundingClientRect()
-    if (!engine || !rect) return false
+    if (!canvas || !rect) return false
+    const def = pickMagicEffect(lastMagicId.current)
+    lastMagicId.current = def.id
+    let engine = fxRef.current
+    if (!engine || fxIdRef.current !== def.id) {
+      engine = def.create()
+      engine.attach(canvas)
+      engine.resize(window.innerWidth, window.innerHeight)
+      fxRef.current = engine
+      fxIdRef.current = def.id
+    }
     const target = {
       x: rect.left + rect.width / 2,
       y: rect.top + rect.height * 0.45,
@@ -117,10 +126,10 @@ export function ReciteMonster({ attackSeq, attackOrigin, attackKind = 'missile' 
     })
     if (!fired) return false
 
-    // 飞弹自己的时间轴：每帧推进，命中那一刻才触发受击
+    // 特效自己的时间轴：每帧推进，命中那一刻才触发受击
     window.cancelAnimationFrame(rafRef.current)
     let last = performance.now()
-    const endAt = last + SHOT_MS
+    const endAt = last + engine.duration * 1000 + 200
     const loop = (now: number) => {
       const dt = Math.min(0.05, Math.max(0, (now - last) / 1000))
       last = now
@@ -181,8 +190,8 @@ export function ReciteMonster({ attackSeq, attackOrigin, attackKind = 'missile' 
       }
       return
     }
-    if (reduce || !fireMissile()) {
-      // 不能播飞弹时直接结算这一下，反馈不会丢
+    if (reduce || !fireMagic()) {
+      // 不能播特效时直接结算这一下，反馈不会丢
       const rect = monsterRef.current?.getBoundingClientRect()
       triggerHit()
       if (rect) floatDamage(rect.left + rect.width / 2, rect.top + rect.height * 0.45, HIT_DAMAGE)

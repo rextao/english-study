@@ -292,6 +292,8 @@ export interface MissileImpact {
 
 /** 一个飞弹实例，存活时间结束后自动移除 */
 export class MagicMissileFx {
+  /** 整段特效时长（秒），调用方按它决定动画循环何时结束 */
+  readonly duration = TOTAL
   private scale: number
   private canvas: HTMLCanvasElement | null = null
   private ctx: CanvasRenderingContext2D | null = null

@@ -345,8 +345,8 @@ export function RecitePage({
   const [attackSeq, setAttackSeq] = useState(0)
   // 飞弹 / 闪电从弹窗或卡片的位置打出去：点击那一刻先量好位置，再关弹窗
   const [attackOrigin, setAttackOrigin] = useState<AttackOrigin | null>(null)
-  // 点「会」用魔法飞弹，点「不会」用闪电劈击（两种特效区分开）
-  const [attackKind, setAttackKind] = useState<AttackKind>('missile')
+  // 点「会」用随机魔法特效，点「不会」用闪电劈击（两种特效区分开）
+  const [attackKind, setAttackKind] = useState<AttackKind>('magic')
   const week = homeTask ?? payload?.task ?? null
   // 完成页「继续学习」：本周计划里还有没建过会话、并且已经选好单词的次数才能接着学；
   // 学完但家长还没保存的那一次已经有会话了，不占「还能学」的名额
@@ -561,7 +561,7 @@ export function RecitePage({
   function nextFromAsk() {
     const result = card ? answers[card.id]?.result : undefined
     setAskStep(null)
-    attackMonster(result === 'unknown' ? 'bolt' : 'missile')
+    attackMonster(result === 'unknown' ? 'bolt' : 'magic')
     leaveToNext()
   }
 
@@ -584,8 +584,8 @@ export function RecitePage({
 
   function nextCard() {
     if (!card || !answers[card.id]) return
-    // 点「不会」翻面后点「下一个」：用闪电劈击；其它情况用魔法飞弹
-    attackMonster(answers[card.id].result === 'unknown' ? 'bolt' : 'missile')
+    // 点「不会」翻面后点「下一个」：用闪电劈击；其它情况用随机魔法特效
+    attackMonster(answers[card.id].result === 'unknown' ? 'bolt' : 'magic')
     leaveToNext()
   }
 
