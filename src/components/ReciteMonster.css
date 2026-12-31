@@ -48,7 +48,7 @@
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 108px;
+  width: 150px;
   height: auto;
   transform: translate(-50%, -50%);
   animation: recite-monster-fx .62s ease-out forwards;
