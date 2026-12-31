@@ -46,8 +46,8 @@ const PENDING_WEEKS = 8
 const HISTORY_LIMIT = 60
 /** 课堂录音只保留 15 天，一次拉回来按「周 + 第几次」挂到对应行 */
 const RECORDING_LIMIT = 60
-/** 一次保存按 30 张一批提交，服务端单请求最多 60 张 */
-const COMMIT_CHUNK = 30
+/** 一次保存按 60 张一批提交（服务端单请求最多 60 张，且整批一个事务） */
+const COMMIT_CHUNK = 60
 /** 保存抽屉里单张卡片最多加多少次，与服务端 MAX_CARD_TIMES 一致 */
 const MAX_CARD_TIMES = 10
 /** 「配置周任务」的默认框架：每次 15 词、每周 3 次 */

@@ -8,7 +8,7 @@ import {
   DAY, applyReview, countOf, enrichItem, hasReviewKey, nextDueAt,
   pushMark, rememberReviewKey, startOfDay, startOfWeek,
 } from './review.js'
-import { progressRow } from './study-lists.js'
+import { progressRow, UPDATE_WORD_PROGRESS_SQL } from './study-lists.js'
 import { recordStudyEvent } from './lists.js'
 
 const MAX_SELECTIONS = 500
@@ -1193,9 +1193,9 @@ export function createReciteStore(db) {
   }
 
   /**
-   * 家长端「确定」后统一落库：按卡片顺序逐张走 answerCard 的校验、幂等和复习算法。
-   * 客户端把一次学习的全部判定攒在本地，确认前不写库；重复提交时已答过的卡片
-   * 直接返回 alreadyProcessed，不会重复推进轮次或累计次数。
+   * 家长端「确定」后统一落库：校验全部卡片，在内存里算好每张卡的复习进度和事件，
+   * 最后一次 batch 落盘（一个事务，中途失败整体回滚，不会留下半截数据）。
+   * 幂等靠 requestId：重发同一批时已答过的卡片直接跳过，不会重复推进轮次或累计次数。
    */
   async function commitSession(app, sessionId, input = {}) {
     const session = await db.first('SELECT * FROM recite_sessions WHERE id = ?', String(sessionId))
@@ -1208,37 +1208,190 @@ export function createReciteStore(db) {
     for (const answer of answers) {
       const cardId = String(answer?.cardId ?? '').trim()
       if (!cardId) return { status: 400, body: { error: 'missing cardId' } }
-      const requestId = String(answer?.requestId ?? '').trim()
-        || 'recite-commit|' + session.id + '|' + cardId
-      const result = await answerCard(app, session.id, cardId, {
-        result: answer?.result,
-        answer: answer?.answer,
-        attempts: answer?.attempts,
-        requestId,
-      })
-      if (result.status !== 200) return result
-      // 保存弹窗里给这张卡填的「次数」：按维度（会拼 / 会读 / 知意）累加；
-      // 只对这次真正处理的卡片生效，重复提交不会重复加
-      if (answer?.times != null && result.body?.alreadyProcessed !== true) {
-        const card = await db.first(
-          'SELECT * FROM recite_cards WHERE id = ? AND session_id = ?', cardId, session.id,
-        )
-        if (card) {
-          const times = cardTimesOf(answer?.times, card.card_type)
-          if (times.spelling + times.reading + times.meaning > 0) {
-            await applyCardTimes(app, card, times, requestId)
+    }
+    const cardRows = await db.all('SELECT * FROM recite_cards WHERE session_id = ? ORDER BY position', session.id)
+    const cardMap = new Map(cardRows.map(row => [row.id, row]))
+
+    const baseRequestId = (answer, cardId) => String(answer?.requestId ?? '').trim()
+      || 'recite-commit|' + session.id + '|' + cardId
+
+    // 预读：涉及的词条、列表名、已存在的幂等键一次查完（不再逐张卡片串行查库）
+    const listIds = new Set()
+    const wordsByList = new Map()
+    for (const answer of answers) {
+      const card = cardMap.get(String(answer?.cardId ?? '').trim())
+      if (!card || card.status === 'answered') continue
+      listIds.add(card.list_id)
+      const set = wordsByList.get(card.list_id) ?? new Set()
+      set.add(card.word)
+      wordsByList.set(card.list_id, set)
+    }
+    const listNames = new Map()
+    const listIdList = [...listIds]
+    for (let i = 0; i < listIdList.length; i += 80) {
+      const chunk = listIdList.slice(i, i + 80)
+      const rows = await db.all(
+        'SELECT id, name FROM lists WHERE id IN (' + chunk.map(() => '?').join(', ') + ')', ...chunk,
+      )
+      for (const row of rows) listNames.set(row.id, row.name)
+    }
+    const wordEntries = new Map()
+    for (const listId of listIds) {
+      const items = await app.listsStore.selectWords(listId, [...(wordsByList.get(listId) ?? [])])
+      for (const item of items) {
+        wordEntries.set(listId + '\u0000' + normalizeText(item.word), { listId, item })
+      }
+    }
+    // 本次可能用到的所有幂等键（基础键 + 会 / 拼写额外键 + 次数键），一次查清哪些已落过库
+    const candidateKeys = new Set()
+    for (const answer of answers) {
+      const cardId = String(answer?.cardId ?? '').trim()
+      const card = cardMap.get(cardId)
+      if (!card || card.status === 'answered') continue
+      const requestId = baseRequestId(answer, cardId)
+      candidateKeys.add(requestId)
+      if (answer?.result === 'known') candidateKeys.add(requestId + '|meaning')
+      const times = cardTimesOf(answer?.times, card.card_type)
+      for (const kind of ['spelling', 'reading', 'meaning']) {
+        for (let index = 0; index < times[kind]; index++) {
+          candidateKeys.add(requestId + '|' + kind + '|' + index)
+        }
+      }
+    }
+    const existingKeys = new Set()
+    const keyList = [...candidateKeys]
+    for (let i = 0; i < keyList.length; i += 80) {
+      const chunk = keyList.slice(i, i + 80)
+      const rows = await db.all(
+        'SELECT request_id FROM learning_events WHERE request_id IN (' + chunk.map(() => '?').join(', ') + ')',
+        ...chunk,
+      )
+      for (const row of rows) if (row.request_id) existingKeys.add(row.request_id)
+    }
+    const hasRequest = key => existingKeys.has(key)
+
+    const now = Date.now()
+    const statements = []
+    const beforeProgress = new Map()
+    let cursor = Number(session.cursor)
+    let didProcess = false
+    let lastRequestId = ''
+
+    for (const answer of answers) {
+      const cardId = String(answer?.cardId ?? '').trim()
+      const card = cardMap.get(cardId)
+      if (!card) return { status: 404, body: { error: 'recite card not found' } }
+      if (card.status === 'answered') continue
+      if (Number(card.position) !== cursor) return { status: 409, body: { error: 'card is not current' } }
+      const requestId = baseRequestId(answer, cardId)
+      const result = String(answer?.result ?? '')
+      if (card.card_type === 'meaning') {
+        if (result !== 'known' && result !== 'unknown') {
+          return { status: 400, body: { error: 'invalid meaning result' } }
+        }
+      } else if (card.card_type === 'spelling') {
+        if (result !== 'correct' && result !== 'skipped') {
+          return { status: 400, body: { error: 'invalid spelling result' } }
+        }
+        if (result === 'correct' && normalizeText(answer?.answer) !== normalizeText(card.answer)) {
+          return { status: 400, body: { error: 'spelling answer is incorrect' } }
+        }
+      } else {
+        return { status: 400, body: { error: 'unknown card type' } }
+      }
+      const wordKey = card.list_id + '\u0000' + normalizeText(card.word)
+      const entry = wordEntries.get(wordKey)
+      if (!entry) return { status: 400, body: { error: '学习列表中的词条已不存在' } }
+      const item = entry.item
+      if (!beforeProgress.has(wordKey)) beforeProgress.set(wordKey, progressRow(entry.listId, item))
+      const listName = listNames.get(card.list_id) ?? null
+      const list = { id: card.list_id, name: listName, words: [item] }
+      const targets = new Set([item.word])
+      const onEvent = event => {
+        const built = app.history.recordStatements({
+          item: event.item, listId: list.id, listName: list.name, action: event.action,
+          at: event.at, scope: event.scope, stage: event.stage, requestId: event.requestId,
+          eventKey: event.eventKey, metadata: event.metadata,
+        })
+        if (!built) return
+        statements.push(...built.statements)
+        if (event.requestId) existingKeys.add(event.requestId)
+      }
+
+      // 卡片判定：和 answerCard / applyCardReview 同一套复习算法，只是不立刻写库
+      const action = result === 'known' ? 'done' : result === 'unknown' ? 'again' : 'tally'
+      const successKind = result === 'correct' ? 'spelling' : result === 'known' ? 'meaning' : undefined
+      await applyReview(list, targets, action, {
+        requestIds: new Map([[item.word, requestId]]),
+        successKind,
+        hasRequest, onEvent,
+      }, app)
+      if (result === 'known') {
+        await applyReview(list, targets, 'tally', {
+          requestIds: new Map([[item.word, requestId + '|meaning']]),
+          successKind: 'meaning',
+          hasRequest, onEvent,
+        }, app)
+      }
+      // 保存弹窗里填的「次数」：按维度（会拼 / 会读 / 知意）累加，只对这次真正处理的卡片生效
+      if (answer?.times != null) {
+        const times = cardTimesOf(answer.times, card.card_type)
+        for (const kind of ['spelling', 'reading', 'meaning']) {
+          for (let index = 0; index < clampCardTimes(times[kind]); index++) {
+            await applyReview(list, targets, 'tally', {
+              requestIds: new Map([[item.word, requestId + '|' + kind + '|' + index]]),
+              successKind: kind,
+              hasRequest, onEvent,
+            }, app)
           }
+        }
+      }
+
+      const attemptsIn = Number(answer?.attempts || 0)
+      const attempts = Math.max(Number(card.attempts || 0), Number.isFinite(attemptsIn) ? attemptsIn : 0)
+      statements.push([
+        `UPDATE recite_cards SET status = 'answered', result = ?, attempts = ?, request_id = ?, answered_at = ?
+         WHERE id = ? AND status = 'pending'`,
+        result, attempts, requestId, now, card.id,
+      ])
+      card.status = 'answered'
+      cursor += 1
+      didProcess = true
+      lastRequestId = requestId
+    }
+
+    if (didProcess) {
+      const cardCount = Number(session.card_count)
+      const completed = cursor >= cardCount
+      statements.push([
+        `UPDATE recite_sessions
+          SET cursor = ?, completed_count = ?, status = ?, completed_at = ?, completion_request_id = ?, updated_at = ?
+          WHERE id = ?`,
+        cursor, completed ? cardCount : cursor, completed ? 'completed' : 'active',
+        completed ? now : null, completed ? 'complete|' + lastRequestId : null, now, session.id,
+      ])
+      // 进度列只在真正变化时才写回（同一批里同一个词的知意卡 + 拼写卡合并成一条 UPDATE）
+      for (const [wordKey, before] of beforeProgress) {
+        const entry = wordEntries.get(wordKey)
+        if (!entry) continue
+        const after = progressRow(entry.listId, entry.item)
+        if (JSON.stringify(before) !== JSON.stringify(after)) {
+          statements.push([
+            UPDATE_WORD_PROGRESS_SQL, ...after, String(entry.listId), normalizeText(entry.item.word),
+          ])
         }
       }
     }
     const committedIds = answers.map(answer => String(answer?.cardId ?? '').trim()).filter(Boolean)
     if (committedIds.length) {
-      await db.run(
+      statements.push([
         'DELETE FROM recite_card_drafts WHERE session_id = ? AND card_id IN ('
           + committedIds.map(() => '?').join(', ') + ')',
         session.id, ...committedIds,
-      )
+      ])
     }
+    if (statements.length) await db.batch(statements)
+
     const fresh = await db.first('SELECT * FROM recite_sessions WHERE id = ?', session.id)
     const cards = await db.all('SELECT * FROM recite_cards WHERE session_id = ? ORDER BY position', session.id)
     return {
@@ -1458,33 +1611,6 @@ function cardTimesOf(raw, cardType) {
   if (legacy <= 0) return { spelling: 0, reading: 0, meaning: 0 }
   const kind = cardType === 'spelling' ? 'spelling' : 'meaning'
   return { spelling: 0, reading: 0, meaning: 0, [kind]: legacy }
-}
-
-/**
- * 家长保存时按卡累加熟悉度：按维度（会拼 / 会读 / 知意）分别累计，和行内判定的计次口径一致。
- * 每多一遍都走 tally（不动轮次和排期），幂等键固定成 requestId + 维度 + 序号，重复保存不会重复加。
- */
-async function applyCardTimes(app, card, times, requestId) {
-  const items = await app.listsStore.selectWords(card.list_id, [card.word])
-  const item = items[0]
-  if (!item) return
-  const kind = card.card_type === 'spelling' ? 'spelling' : 'meaning'
-  const listName = await app.listsStore.listName(card.list_id)
-  const list = { id: card.list_id, name: listName, words: [item] }
-  const before = progressRow(card.list_id, item)
-  for (const kind of ['spelling', 'reading', 'meaning']) {
-    for (let index = 0; index < clampCardTimes(times[kind]); index++) {
-      await applyReview(list, new Set([item.word]), 'tally', {
-        requestIds: new Map([[item.word, requestId + '|' + kind + '|' + index]]),
-        successKind: kind,
-        hasRequest: key => app.history.hasRequest(key),
-        onEvent: event => recordStudyEvent(app, list, { ...event, listId: card.list_id, listName }),
-      }, app)
-    }
-  }
-  if (JSON.stringify(before) !== JSON.stringify(progressRow(card.list_id, item))) {
-    await app.listsStore.saveWordProgress(card.list_id, [item])
-  }
 }
 
 async function applyCardReview(app, card, result, requestId) {

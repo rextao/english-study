@@ -26,7 +26,7 @@ const INSERT_WORD_SQL = 'INSERT INTO list_words (' + INSERT_WORD_COLUMNS.join(',
 // 开始时间 / 轮次 / 打卡记录 / 最近打卡 / 排期粒度 / 各累计计数 / 幂等键。
 // 行级更新路径只写这些列，position、音标、释义快照等一概不动。
 const UPDATE_PROGRESS_COLUMNS = INSERT_WORD_COLUMNS.slice(12, 24)
-const UPDATE_WORD_PROGRESS_SQL = 'UPDATE list_words SET '
+export const UPDATE_WORD_PROGRESS_SQL = 'UPDATE list_words SET '
   + UPDATE_PROGRESS_COLUMNS.map(column => column + ' = ?').join(', ')
   + ' WHERE list_id = ? AND word = ?'
 

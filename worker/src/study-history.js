@@ -112,7 +112,42 @@ const INSERT_EVENT_SQL = `
 const INSERT_EVENT_MEANING_SQL = `
   INSERT OR IGNORE INTO learning_event_meanings (event_id, meaning_key) VALUES (?, ?)
 `
+// 和事件插入放同一个 batch：只有事件真的插进去了才挂词义关联，避免留下孤立关联
+const INSERT_EVENT_MEANING_IF_EXISTS_SQL = `
+  INSERT OR IGNORE INTO learning_event_meanings (event_id, meaning_key)
+  SELECT ?, ? WHERE EXISTS (SELECT 1 FROM learning_events WHERE id = ?)
+`
 const ADJUSTABLE_ACTIONS = new Set(['spelling', 'reading', 'meaning'])
+
+/** 组装一条学习事件要写的全部语句（词义画像 + 事件 + 词义关联），供调用方合并进自己的 batch */
+function buildRecordStatements(input) {
+  const item = input.item || {}
+  const word = normalizeText(input.word || item.word)
+  if (!word) return null
+  const at = Number(input.at) || Date.now()
+  const refs = meaningRefsForItem({ ...item, word })
+  const id = input.id || crypto.randomUUID()
+  const eventKey = String(input.eventKey ?? '').trim() || null
+  const statements = refs.map(ref => [
+    INSERT_MEANING_SQL, ref.key, word, ref.kind, ref.language, ref.pos, ref.text, at,
+  ])
+  const eventIndex = statements.length
+  statements.push([
+    INSERT_EVENT_SQL,
+    id, eventKey, word, String(item.word || word), String(input.action), at,
+    input.scope || null, Number.isFinite(input.stage) ? input.stage : null,
+    input.listId || null, input.listName || null,
+    json(Array.isArray(item.sourceIds) ? item.sourceIds : []),
+    json(Array.isArray(item.translationIds) ? item.translationIds : []),
+    json(Array.isArray(item.senseIds) ? item.senseIds : []),
+    String(item.translation ?? '') || null, String(input.requestId ?? '').trim() || null,
+    json(input.metadata || {}), at,
+  ])
+  for (const ref of refs) {
+    statements.push([INSERT_EVENT_MEANING_IF_EXISTS_SQL, id, ref.key, id])
+  }
+  return { statements, eventIndex, id, word, meaningKeys: refs.map(ref => ref.key) }
+}
 
 function parseJsonValue(value, fallback) {
   try {
@@ -125,38 +160,27 @@ function parseJsonValue(value, fallback) {
 
 export function createStudyHistoryStore(db) {
   async function recordInternal(input) {
-    const item = input.item || {}
-    const word = normalizeText(input.word || item.word)
+    const word = normalizeText(input.word || input.item?.word)
     if (!word) return { inserted: false, id: null }
     const requestId = String(input.requestId ?? '').trim() || null
     if (requestId && await hasRequest(requestId)) return { inserted: false, id: null }
-    const at = Number(input.at) || Date.now()
-    const refs = meaningRefsForItem({ ...item, word })
-    const id = input.id || crypto.randomUUID()
-    const eventKey = String(input.eventKey ?? '').trim() || null
-    const statements = refs.map(ref => [
-      INSERT_MEANING_SQL, ref.key, word, ref.kind, ref.language, ref.pos, ref.text, at,
-    ])
-    statements.push([
-      INSERT_EVENT_SQL,
-      id, eventKey, word, String(item.word || word), String(input.action), at,
-      input.scope || null, Number.isFinite(input.stage) ? input.stage : null,
-      input.listId || null, input.listName || null,
-      json(Array.isArray(item.sourceIds) ? item.sourceIds : []),
-      json(Array.isArray(item.translationIds) ? item.translationIds : []),
-      json(Array.isArray(item.senseIds) ? item.senseIds : []),
-      String(item.translation ?? '') || null, requestId, json(input.metadata || {}), at,
-    ])
-    const changes = await db.batch(statements)
-    // 最后一条是事件插入；插入命中（changes>0）才挂词义关联
-    if (Number(changes[changes.length - 1]) > 0) {
-      await db.batch(refs.map(ref => [INSERT_EVENT_MEANING_SQL, id, ref.key]))
+    const built = buildRecordStatements(input)
+    // 一个 batch 写完词义画像、事件和词义关联（关联只在事件插入成功时生效）
+    const changes = await db.batch(built.statements)
+    return {
+      inserted: Number(changes[built.eventIndex]) > 0,
+      id: built.id,
+      meaningKeys: built.meaningKeys,
     }
-    return { inserted: Number(changes[changes.length - 1]) > 0, id, meaningKeys: refs.map(ref => ref.key) }
   }
 
   async function record(input) {
     return recordInternal(input)
+  }
+
+  /** 只组装语句不落库：给批量提交把事件写进同一个事务用 */
+  function recordStatements(input) {
+    return buildRecordStatements(input)
   }
 
   async function hasRequest(requestId) {
@@ -477,7 +501,7 @@ export function createStudyHistoryStore(db) {
   }
 
   return {
-    record, hasRequest, adjustAchievementCount, achievements, history, deleteEvent, clearWord, purge,
+    record, recordStatements, hasRequest, adjustAchievementCount, achievements, history, deleteEvent, clearWord, purge,
     undoTallyEvent, periodTallyCountsAll, integrityCheck,
   }
 }
