@@ -5,7 +5,8 @@ import type { StudyListApi } from '../hooks/useStudyList'
 import { fetchReciteTask, previewReciteTask, saveReciteTask } from '../hooks/useRecite'
 import type { RecitePreview, ReciteTask, ReciteTaskWord } from '../hooks/useRecite'
 import { ReciteWordGrid, selectionKeyOf, wordKey } from './ReciteWordGrid'
-import type { StudyWordItem } from '../types/vocab'
+import { queryApi } from '../utils/apiCache'
+import type { StudyPlan, StudyWordItem } from '../types/vocab'
 import './ReciteTaskPanel.css'
 
 const DAY = 86400000
@@ -47,6 +48,14 @@ function fmtWeek(week: number): string {
 }
 
 
+/** 所在周的周一 0 点，与英语学习页 / 服务端的「本周」口径一致 */
+function startOfWeek(ts: number): number {
+  const d = new Date(ts)
+  d.setHours(0, 0, 0, 0)
+  const weekday = (d.getDay() + 6) % 7
+  return d.getTime() - weekday * DAY
+}
+
 function taskWordLabel(item: ReciteTaskWord) {
   return item.type === 'sentence' && item.displayText ? item.displayText : item.word
 }
@@ -79,6 +88,9 @@ export function ReciteTaskPanel({ open, study, weekStart, focusSession = null, o
   const [spellingWords, setSpellingWords] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState<'preview' | 'save' | ''>('')
   const [error, setError] = useState('')
+  /** 当前列表在英语学习页里本周需要学习的词（study 计划里本周到期 / 逾期的词） */
+  const [weekWords, setWeekWords] = useState<{ listId: string; words: string[] } | null>(null)
+  const [weekWordsLoading, setWeekWordsLoading] = useState(false)
   /** 弹窗重新打开时作废上一次还没回来的读取请求 */
   const loadSeq = useRef(0)
 
@@ -247,11 +259,51 @@ export function ReciteTaskPanel({ open, study, weekStart, focusSession = null, o
     setBatchNames(current => ({ ...current, [listId]: names }))
   }
 
+  /** 读英语学习页的复习计划，取出当前列表本周到期（含逾期折叠到本周）的词 */
+  async function loadWeekWords(listId: string) {
+    setWeekWords(null)
+    setWeekWordsLoading(true)
+    try {
+      const plan = await queryApi<StudyPlan>('/api/study/plan', {}, { staleTime: 15_000, tags: ['study-plan'] })
+      const thisWeek = startOfWeek(plan.today)
+      const words = (plan.items || [])
+        .filter(item => item.listId === listId && item.nextDueAt != null && startOfWeek(item.nextDueAt) <= thisWeek)
+        .map(item => wordKey(item.word))
+      setWeekWords({ listId, words: [...new Set(words)] })
+    } catch {
+      setWeekWords({ listId, words: [] })
+    } finally {
+      setWeekWordsLoading(false)
+    }
+  }
+
   async function openPicker() {
     setError('')
     await loadList(activeListId)
     setDraftKeys(new Set(selected.filter(item => item.listId === activeListId).map(selectionKey)))
     setPickerOpen(true)
+    void loadWeekWords(activeListId)
+  }
+
+  /** 本周学习单词在当前列表里的词条（只选列表里存在、且还没勾上的） */
+  const weekWordItems = useMemo(() => {
+    if (!weekWords || weekWords.listId !== activeListId) return []
+    const keys = new Set(weekWords.words)
+    return activeWords.filter(item => keys.has(wordKey(item.word)))
+  }, [weekWords, activeListId, activeWords])
+
+  const weekWordsAllSelected = weekWordItems.length > 0
+    && weekWordItems.every(item => draftKeys.has(selectionKey({ listId: activeListId, word: item.word })))
+
+  /** 一键勾选本周学习单词（超出容量的词会在网格里划掉，和手动勾选一致） */
+  function selectWeekWords() {
+    setDraftKeys(current => {
+      const next = new Set(current)
+      for (const item of weekWordItems) {
+        next.add(selectionKey({ listId: activeListId, word: item.word }))
+      }
+      return next
+    })
   }
 
   function toggleDraft(item: StudyWordItem) {
@@ -402,6 +454,18 @@ export function ReciteTaskPanel({ open, study, weekStart, focusSession = null, o
           {pickerOpen ? (
             <>
               <span className="recite-task__selected">当前列表已选 {draftKeys.size} 个</span>
+              <Button
+                type="text"
+                disabled={busy !== '' || weekWordsLoading || weekWordItems.length === 0 || weekWordsAllSelected}
+                title="选择英语学习页本周需要学习的单词"
+                onClick={selectWeekWords}
+              >
+                {weekWordsLoading
+                  ? '读取本周单词…'
+                  : weekWordsAllSelected
+                    ? '本周单词已全选'
+                    : '选中本周学习单词（' + weekWordItems.length + '）'}
+              </Button>
               <Button
                 type="text"
                 disabled={busy !== '' || (draftKeys.size === 0 && selected.length === 0)}
