@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, MouseEvent } from 'react'
 import { saveReciteDraft } from '../hooks/useRecite'
 import { readRecordPref, useReciteRecording, writeRecordPref } from '../hooks/useReciteRecording'
 import { useRecitePreload } from '../hooks/useRecitePreload'
@@ -374,13 +374,28 @@ export function RecitePage({
    * 触发一次对左上角小怪兽的攻击（只在怪兽模式打开时有用）。
    * 出发点优先用确认弹窗中心，其次用当前卡片中心；kind 决定特效类型。
    */
-  function attackMonster(kind: AttackKind) {
+  function attackMonster(kind: AttackKind, origin?: AttackOrigin | null) {
     if (!monsterMode) return
-    const anchor = document.querySelector('.recite-ask__card') ?? document.querySelector('.recite-card')
-    const rect = anchor?.getBoundingClientRect()
-    setAttackOrigin(rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null)
+    // 指向性特效（飞弹 / 冰枪 / 闪电）从点下的「下一个」按钮出发；没传就退回找页面上的下一个按钮
+    let point = origin ?? null
+    if (!point) {
+      const anchor = document.querySelector('.recite-ask__confirm')
+        ?? document.querySelector('.recite__next')
+        ?? document.querySelector('.recite__kbd-primary')
+      const rect = anchor?.getBoundingClientRect()
+      point = rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null
+    }
+    setAttackOrigin(point)
     setAttackKind(kind)
     setAttackSeq(value => value + 1)
+  }
+
+  /** 按钮中心（视口坐标）：点击事件的按钮位置就是指向性特效的出发点 */
+  function buttonCenter(event?: MouseEvent<HTMLButtonElement>): AttackOrigin | null {
+    const target = event?.currentTarget
+    if (!target) return null
+    const rect = target.getBoundingClientRect()
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
   }
 
   useEffect(() => stopSpeech, [])
@@ -558,10 +573,12 @@ export function RecitePage({
   }
 
   /** 亮出中文后点「下一个」：关掉确认卡片，按「会 / 不会」打不同特效，再照常播离场动画进下一张 */
-  function nextFromAsk() {
+  function nextFromAsk(event?: MouseEvent<HTMLButtonElement>) {
     const result = card ? answers[card.id]?.result : undefined
+    // 先量按钮位置：关掉弹窗后按钮就没了
+    const origin = buttonCenter(event)
     setAskStep(null)
-    attackMonster(result === 'unknown' ? 'bolt' : 'magic')
+    attackMonster(result === 'unknown' ? 'bolt' : 'magic', origin)
     leaveToNext()
   }
 
@@ -582,10 +599,11 @@ export function RecitePage({
     }, 180)
   }
 
-  function nextCard() {
+  function nextCard(event?: MouseEvent<HTMLButtonElement>) {
     if (!card || !answers[card.id]) return
+    const origin = buttonCenter(event)
     // 点「不会」翻面后点「下一个」：用闪电劈击；其它情况用随机魔法特效
-    attackMonster(answers[card.id].result === 'unknown' ? 'bolt' : 'magic')
+    attackMonster(answers[card.id].result === 'unknown' ? 'bolt' : 'magic', origin)
     leaveToNext()
   }
 
