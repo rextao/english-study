@@ -43,9 +43,31 @@ export const MAGIC_EFFECTS: MagicEffectDef[] = [
   { id: 'shadow-tendrils', label: '暗影触须', create: scale => new ShadowTendrilsFx(scale) },
 ]
 
-/** 随机抽一个魔法特效；传了上一次的 id 时会避开它，连续两次不重样（只有一种时除外） */
+/** 洗牌牌堆：一轮里每种魔法各出一次，顺序随机；一轮抽完再重新洗牌开下一轮 */
+let magicBag: MagicEffectDef[] = []
+/** 上一次抽到的魔法 id：新一轮先手避开它，两轮交界也不连续重复 */
+let lastMagicId: string | undefined
+
+function refillMagicBag() {
+  const pool = [...MAGIC_EFFECTS]
+  for (let i = pool.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[pool[i], pool[j]] = [pool[j], pool[i]]
+  }
+  // 新一轮的第一个不能和上一轮最后一个相同（只有一种时除外）
+  if (pool.length > 1 && pool[0].id === lastMagicId) {
+    const swap = 1 + Math.floor(Math.random() * (pool.length - 1))
+    ;[pool[0], pool[swap]] = [pool[swap], pool[0]]
+  }
+  magicBag = pool
+}
+
+/** 随机抽一个魔法特效：一轮内把所有魔法各抽一次（随机顺序），抽完自动开下一轮 */
 export function pickMagicEffect(previousId?: string): MagicEffectDef {
   if (MAGIC_EFFECTS.length <= 1) return MAGIC_EFFECTS[0]
-  const pool = MAGIC_EFFECTS.filter(effect => effect.id !== previousId)
-  return pool[Math.floor(Math.random() * pool.length)]
+  if (previousId && lastMagicId === undefined) lastMagicId = previousId
+  if (magicBag.length === 0) refillMagicBag()
+  const picked = magicBag.shift() as MagicEffectDef
+  lastMagicId = picked.id
+  return picked
 }
