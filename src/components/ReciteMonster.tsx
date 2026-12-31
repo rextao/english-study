@@ -7,22 +7,10 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { MagicMissileFx } from '../games/monster/magicMissile'
-import monsterUrl from '../games/monster/images/monster1.png'
+import { nextMonsterSheet } from '../games/monster/sheets'
 import hitUrl from '../games/monster/images/hit-fx.png'
 import './ReciteMonster.css'
 
-/** monster1 精灵图规格（与 MonsterGame 的 MONSTER_SHEETS[0] 一致）：横排四格，本体竖直带 218–682 */
-const SHEET = {
-  url: monsterUrl,
-  sheetW: 1774,
-  sheetH: 887,
-  artTopY: 218,
-  artBottomY: 682,
-  frames: [
-    { fromX: 28, toX: 399 },
-    { fromX: 426, toX: 828 },
-  ],
-}
 /** 左上角显示时的本体高度 */
 const FACE_H = 120
 /** 受击反馈时长（毫秒）：抖动 / 闪红与游戏里的 420ms 对齐，痛苦表情多留一会 */
@@ -47,6 +35,8 @@ interface ReciteMonsterProps {
 }
 
 export function ReciteMonster({ attackSeq, attackOrigin }: ReciteMonsterProps) {
+  // 每次进页面按轮换顺序换下一只，7 只轮完从头再开始（和 games/monster 共用同一套图库与轮换）
+  const [sheet] = useState(nextMonsterSheet)
   const [hit, setHit] = useState(false)
   const [fx, setFx] = useState(false)
   const monsterRef = useRef<HTMLDivElement | null>(null)
@@ -160,8 +150,8 @@ export function ReciteMonster({ attackSeq, attackOrigin }: ReciteMonsterProps) {
     window.cancelAnimationFrame(rafRef.current)
   }, [])
 
-  const scale = FACE_H / (SHEET.artBottomY - SHEET.artTopY)
-  const frame = SHEET.frames[hit ? 1 : 0]
+  const scale = FACE_H / (sheet.artBottomY - sheet.artTopY)
+  const frame = sheet.frames[hit ? 1 : 0] ?? sheet.frames[0]
   const faceW = Math.round((frame.toX - frame.fromX) * scale)
 
   return (
@@ -176,9 +166,9 @@ export function ReciteMonster({ attackSeq, attackOrigin }: ReciteMonsterProps) {
           style={{
             width: faceW,
             height: FACE_H,
-            backgroundImage: 'url(' + SHEET.url + ')',
-            backgroundSize: SHEET.sheetW * scale + 'px ' + SHEET.sheetH * scale + 'px',
-            backgroundPosition: '-' + frame.fromX * scale + 'px -' + SHEET.artTopY * scale + 'px',
+            backgroundImage: 'url(' + sheet.url + ')',
+            backgroundSize: sheet.sheetW * scale + 'px ' + sheet.sheetH * scale + 'px',
+            backgroundPosition: '-' + frame.fromX * scale + 'px -' + sheet.artTopY * scale + 'px',
           }}
         />
         {fx && <img className="recite-monster__fx" src={hitUrl} alt="" />}
